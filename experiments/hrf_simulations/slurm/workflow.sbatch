@@ -1,9 +1,11 @@
 #!/bin/bash
 # Expanded-stage simulation workflow (calibrate -> run -> report -> notebook)
 # for one ROI of the three-ROI bundle. Timing on one core: calibration ~3 min,
-# ~5 core-minutes and ~0.5 GB per dataset, so the 12,580 expanded datasets take
-# ~70 h at 15 workers. That exceeds the 48 h normal QOS, so this runs on the
-# russpold partition only. Calibration is verified and reused and `run` resumes
+# ~11 core-minutes and up to ~1.6 GB per dataset (measured on SIE, 2026-11-16),
+# so the 12,020 expanded datasets take ~145 h at 15 workers, beyond this job's
+# time limit; run the cases with run_shards.sbatch first and use this job as
+# the dependent sweep that builds the report. This runs on the russpold
+# partition only. Calibration is verified and reused and `run` resumes
 # completed cases, so resubmitting the same command continues an interrupted job.
 #
 #   sbatch experiments/hrf_simulations/slurm/workflow.sbatch [roi] [tag]
@@ -33,7 +35,7 @@ SIM=experiments/hrf_simulations
 ml python/3.12.1 uv/0.10.8
 
 export UV_CACHE_DIR=$SCRATCH/uv_cache
-export TMPDIR=$L_SCRATCH
+export TMPDIR=$L_SCRATCH_JOB
 
 echo "=== $(date '+%F %T') $ROI workflow ($TAG) on $(hostname)"
 uv run --frozen make -f $SIM/Makefile workflow \

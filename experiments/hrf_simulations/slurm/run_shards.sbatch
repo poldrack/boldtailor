@@ -9,8 +9,9 @@
 #   jid=$(sbatch --parsable experiments/hrf_simulations/slurm/run_shards.sbatch [roi] [tag])
 #   sbatch --dependency=afterany:$jid experiments/hrf_simulations/slurm/workflow.sbatch [roi] [tag]
 #
-# ~5 core-minutes per case on SKX: 6 shards x 15 workers finish the 12,580
-# expanded cases in ~26 h, inside the 48 h normal QOS. Change --array to
+# ~11 core-minutes and up to ~1.6 GB per case (measured on SIE, 2026-11-16):
+# 6 shards x 15 workers finish the 12,020 expanded cases in ~24 h, inside the
+# 48 h normal QOS. Change --array to
 # 0-(n-1) for n shards; tasks resume completed cases if resubmitted.
 #
 #SBATCH --job-name=hrf-shard
@@ -18,7 +19,7 @@
 #SBATCH --array=0-5
 #SBATCH --time=40:00:00
 #SBATCH --cpus-per-task=16
-#SBATCH --mem=32G
+#SBATCH --mem=48G
 # AVX-512 nodes only, matching workflow.sbatch, so shards and resumed runs
 # produce bitwise-compatible fits.
 #SBATCH --constraint=CPU_GEN:SKX|CPU_GEN:SIE
@@ -35,7 +36,7 @@ SIM=experiments/hrf_simulations
 ml python/3.12.1 uv/0.10.8
 
 export UV_CACHE_DIR=$SCRATCH/uv_cache
-export TMPDIR=$L_SCRATCH
+export TMPDIR=$L_SCRATCH_JOB
 export OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 
 echo "=== $(date '+%F %T') $ROI shard $SLURM_ARRAY_TASK_ID/$SLURM_ARRAY_TASK_COUNT ($TAG) on $(hostname)"

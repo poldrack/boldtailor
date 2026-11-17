@@ -25,7 +25,7 @@ ml python/3.12.1 uv/0.10.8
 
 export UV_CACHE_DIR=$SCRATCH/uv_cache
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-export TMPDIR=$L_SCRATCH
+export TMPDIR=$L_SCRATCH_JOB
 
 echo "=== $(date '+%F %T') bundling $BIDS_ROOT -> $OUTPUT"
 uv run --frozen python -m experiments.hrf_simulations.bundle \
