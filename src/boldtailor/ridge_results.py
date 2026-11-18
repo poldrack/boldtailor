@@ -14,45 +14,7 @@ from boldtailor._arrays import (
 from boldtailor.provenance import ProvenanceRecord
 
 
-@dataclass(frozen=True, kw_only=True)
-class TrialEncodingResult:
-    coefficients: np.ndarray
-    predictor_means: np.ndarray
-    predictor_names: tuple[str, ...]
-    train_runs: tuple[int, ...]
-    test_runs: tuple[int, ...]
-    trial_masks: tuple[np.ndarray, ...]
-    predictions: tuple[np.ndarray, ...]
-    run_sse: np.ndarray
-    run_sst: np.ndarray
-    r2: np.ndarray
-    encoding_mode: str
-    train_run_predictor_means: np.ndarray
-    train_run_intercepts: np.ndarray
-    scoring_offsets: np.ndarray
-
-    def __post_init__(self):
-        copy_array_fields_in_place(self, _ENCODING_ARRAYS)
-        copy_array_tuple_fields_in_place(self, ("predictions",))
-        copy_array_tuple_fields_in_place(self, ("trial_masks",), dtype=bool)
-        freeze_sequence_fields_in_place(
-            self, ("predictor_names", "train_runs", "test_runs")
-        )
-
-
-_ENCODING_ARRAYS = (
-    "coefficients",
-    "predictor_means",
-    "run_sse",
-    "run_sst",
-    "r2",
-    "train_run_predictor_means",
-    "train_run_intercepts",
-    "scoring_offsets",
-)
-
-
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)
 class RidgeSelection:
     ridge_alpha: float
     alphas: tuple[float, ...]
@@ -67,8 +29,13 @@ class RidgeSelection:
         copy_array_fields_in_place(self, ("objective_scores",))
         copy_array_fields_in_place(self, ("scoring_mask",), dtype=bool)
 
+    @property
+    def penalty(self) -> float:
+        """The chosen shared alpha."""
+        return self.ridge_alpha
 
-@dataclass(frozen=True, kw_only=True)
+
+@dataclass(frozen=True, kw_only=True, eq=False)
 class CandidateScores:
     regularization: Literal["normalized_ridge", "fractional_ridge"]
     grid: tuple[float, ...]
@@ -89,7 +56,7 @@ class CandidateScores:
         copy_array_tuple_fields_in_place(self, ("trial_masks",), dtype=bool)
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)
 class FractionSelection:
     fractions: tuple[float, ...]
     ridge_fraction: np.ndarray
@@ -105,6 +72,11 @@ class FractionSelection:
         copy_array_fields_in_place(self, ("at_boundary", "scoring_mask"), dtype=bool)
         copy_array_fields_in_place(self, ("ridge_fraction", "selected_r2"))
         copy_array_fields_in_place(self, ("fraction_indices",), dtype=np.int64)
+
+    @property
+    def penalty(self) -> np.ndarray:
+        """The chosen fraction for each feature."""
+        return self.ridge_fraction
 
 
 def paired_scores(scores, grid, *, kind, grid_name):

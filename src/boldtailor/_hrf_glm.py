@@ -5,13 +5,11 @@ from dataclasses import dataclass, fields, replace
 import numpy as np
 
 from boldtailor._conventional import fit_designs
-from boldtailor._fit_diagnostics import (
-    delta_r2_activity,
-    delta_r2_identity,
-    nested_ols_delta,
-)
-from boldtailor._hrf_assignment import validate_selection
-from boldtailor._hrf_design import HRF_NORMALIZATION, MIN_ONSET, OVERSAMPLING
+from boldtailor._fit_diagnostics import delta_r2_activity, delta_r2_identity
+from boldtailor._conventional import nested_ols_delta
+from boldtailor.hrf_results import validate_selection
+from boldtailor._hrf_design import HRF_NORMALIZATION
+from boldtailor._constants import MIN_ONSET, OVERSAMPLING
 from boldtailor._hrf_glm_design import (
     compile_group_designs,
     design_identity,
@@ -30,8 +28,8 @@ from boldtailor.model import (
 )
 from boldtailor.provenance import analysis_fingerprint, identity_activity
 from boldtailor.results import (
+    ContrastResult,
     TaskDeltaR2Result,
-    _ContrastResult,
     make_task_delta_r2_result,
 )
 
@@ -43,7 +41,7 @@ class _FitContext:
     groups: dict
     nuisance: tuple
     activity: dict
-    analysis_id: str | None
+    analysis_fingerprint: str | None
 
 
 def _check_task_model(model, selection):
@@ -58,7 +56,7 @@ def _check_task_model(model, selection):
             "the selection's task_model must equal ModelSpec.task_model or be a "
             "subset of it with identical modulator settings"
         )
-    activity = selection.provenance.activity_records()[-1]
+    activity = selection.provenance.latest_activity
     recorded = (activity.get("oversampling"), activity.get("min_onset"))
     if (model.oversampling, model.min_onset) != recorded:
         raise ValueError(
@@ -84,7 +82,7 @@ def _prepare(data, model, selection, signature, model_settings):
         n_runs=data.n_runs,
         hrf_normalization=HRF_NORMALIZATION,
         selection=identity_activity(selection.provenance),
-        selection_analysis_id=selection.provenance.analysis_fingerprint,
+        selection_analysis_fingerprint=selection.provenance.analysis_fingerprint,
         inference="conditional_on_selected_hrfs",
     )
     if model.task_model is not None:
@@ -95,7 +93,7 @@ def _prepare(data, model, selection, signature, model_settings):
         groups,
         nuisance,
         activity,
-        analysis_fingerprint(data.provenance.metadata_fingerprint, activity),
+        analysis_fingerprint(data.provenance.data_fingerprint, activity),
     )
 
 
@@ -121,12 +119,12 @@ def _assemble(data, model, selection, context, fits, provenance):
     for name in model.contrasts:
         values = {
             field.name: np.full(data.n_features, np.nan)
-            for field in fields(_ContrastResult)
+            for field in fields(ContrastResult)
         }
         for cid, indices in _feature_groups(selection):
             for field, array in values.items():
                 array[indices] = getattr(fits[cid].contrasts[name], field)
-        contrasts[name] = _ContrastResult(**values)
+        contrasts[name] = ContrastResult(**values)
     run_r2 = tuple(np.full(data.n_features, np.nan) for _ in range(data.n_runs))
     r2 = np.full(data.n_features, np.nan)
     for cid, indices in _feature_groups(selection):
@@ -155,18 +153,18 @@ def fit_selected_glm(
     with fit_operation("fit", data.provenance) as operation:
         settings = model_identity(model, hrf_model=SELECTED_HRF).activity
         context = _prepare(data, model, selection, signature, settings)
-        operation.analysis_id = context.analysis_id
+        operation.analysis_fingerprint = context.analysis_fingerprint
         fits = _group_fits(data, model, selection, context)
         provenance = build_fit_provenance(operation, context.activity)
         return _assemble(data, model, selection, context, fits, provenance)
 
 
 def _validate_parent(data, result, context):
-    if context.analysis_id is None:
-        raise ValueError(
-            "task delta r-squared requires fingerprintable source provenance"
-        )
-    if context.analysis_id != result.provenance.analysis_fingerprint:
+    if (
+        context.analysis_fingerprint is not None
+        and result.provenance.analysis_fingerprint is not None
+        and context.analysis_fingerprint != result.provenance.analysis_fingerprint
+    ):
         raise ValueError(
             "full result provenance identity does not match this data and model (identity uses source metadata and sha256 when supplied)"
         )
@@ -205,8 +203,8 @@ def selected_task_delta_r2(
             allow_undefined=True,
         )
         activity = _comparison_activity(model, comparison, context)
-        operation.analysis_id = analysis_fingerprint(
-            context.analysis_id, _comparison_identity(model)
+        operation.analysis_fingerprint = analysis_fingerprint(
+            context.analysis_fingerprint, _comparison_identity(model)
         )
         provenance = build_fit_provenance(operation, activity)
         return replace(comparison, _provenance=provenance)
@@ -215,7 +213,7 @@ def selected_task_delta_r2(
 def _comparison_activity(model, comparison, context):
     return delta_r2_activity(
         name="task_delta_r2",
-        parent_id=context.analysis_id,
+        parent_fingerprint=context.analysis_fingerprint,
         inferential_noise_model=model.noise_model,
         nuisance_model=nuisance_model_settings(model),
         undefined_features=int(np.count_nonzero(~np.isfinite(comparison.delta_r2))),

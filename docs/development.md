@@ -58,8 +58,12 @@ Software versions are resolved when provenance is created. An uninstalled
 Boldtailor checkout reports its own version as `unknown`; missing dependency
 metadata still raises an error rather than inventing a version.
 
-Keep functions short and separate numerical work from file I/O. All
-`__init__.py` files stay empty. For behavioral changes, write and run failing
+Keep functions short and separate numerical work from file I/O. The top-level
+`__init__.py` exports the primary public names and nothing else; the workflow
+initializer stays empty. A leading underscore means module-private: a name
+used by another module has no underscore, and shared internals live in
+`_private` modules. `tests/test_import_structure.py` enforces this, an
+acyclic import graph, and module-level imports outside the CLI. For behavioral changes, write and run failing
 pytest tests, commit the tests, then implement the change. Use numerical
 oracles that exercise the scientific behavior rather than tests that duplicate
 implementation details. Repository-specific rules are in [AGENTS.md](../AGENTS.md).
@@ -68,21 +72,21 @@ implementation details. Repository-specific rules are in [AGENTS.md](../AGENTS.m
 
 | Area | Modules |
 | --- | --- |
-| Owned arrays, event tables, timing, and source records | `data`, `_arrays`, `_scalars`, `provenance` |
+| Owned arrays, event tables, timing, and source records | `data`, `_run_inputs`, `_arrays`, `_scalars`, `provenance` |
 | Event-based conventional GLMs | `model`, `design`, `_task_design`, `fit`, `_standard_glm`, `_conventional`, `results` |
 | Fixed designs supplied by callers | `prepared`, `prepared_fit` |
 | Shared conventional/prepared diagnostics | `_fit_diagnostics`, `model.contrast_metadata` |
 | Task-model detection from event tables | `task_detection` |
-| Encoding and penalty selection | `trial_encoding`, `ridge_selection`, `fractional_ridge`, `_ridge_cv`, `_fractional_ridge`, `ridge_results` |
-| Trial design construction and OLS/ridge estimation | `single_trial`, `_shared_hrf_fit`, `_single_trial_design`, `_single_trial_fit`, `single_trial_results` |
-| Candidate HRFs, selection, evaluation, and grouped fits | `hrf_library`, `hrf_selection`, `hrf_results`, `_hrf_design`, `_hrf_cv`, `_selected_hrf_fit` |
+| Encoding and penalty selection | `trial_encoding`, `ridge_selection`, `fractional_ridge`, `_regularizers`, `_ridge_cv`, `_fractional_ridge`, `ridge_results` |
+| Trial design construction and OLS/ridge estimation | `single_trial`, `_shared_hrf_fit`, `_design_inputs`, `_single_trial_design`, `_single_trial_fit`, `single_trial_results` |
+| Candidate HRFs, selection, evaluation, and grouped fits | `hrf_library`, `hrf_selection`, `hrf_results`, `_hrf_design`, `_run_design`, `_hrf_cv`, `_selected_hrf_fit` |
 | Conventional GLMs using voxelwise HRFs | `_hrf_assignment`, `_hrf_glm_design`, `_hrf_glm`, `hrf_glm_results` |
-| Scalar REML of one random-effect variance, AR(1) whitening and noise autocorrelation | `reml`, `ar1`, `_reml_terms`, `_reml_criterion`, `_reml_search`, `_ar1_moments`, `_numerics` |
-| Task-guided (GLMdenoise-style) denoising | `denoising`, `denoising_results`, `_denoising_pool`, `_denoising_cv`, `_denoising_gate`, `_denoising_identity`, `_mixture_threshold` |
+| Scalar REML of one random-effect variance, AR(1) whitening and noise autocorrelation | `reml`, `ar1`, `_ar1_moments`, `_numerics` |
+| Task-guided (GLMdenoise-style) denoising | `denoising`, `denoising_results`, `_mixture_threshold` |
 | Records, log events, and file publication | `provenance`, `logging`, `bids_provenance`, `publication`, `_software` |
-| Shared constants and deprecation shims | `_constants`, `_deprecation` |
+| Shared constants | `_constants` |
 | CIFTI scalar I/O, descriptive diagnostics, HRF agreement, process batches | `cifti`, `diagnostics`, `reliability`, `parallel` |
-| Session workflow and `boldtailor run` | `workflow` (`settings`, `inputs`, `analysis`, `beta_series`, `run`, `outputs`, `artifacts`, `files`, `summaries`, `plots`, `surfaces`, `report`), `cli` |
+| Session workflow and `boldtailor run` | `workflow` (`settings`, `inputs`, `analysis`, `beta_series`, `run`, `outputs`, `export_cifti`, `figures`, `tables`, `manifest`, `artifacts`, `files`, `summaries`, `plots`, `surfaces`, `report`), `cli` |
 | Notebook-only BIDS workflow helpers | `examples/bids_workflow` |
 
 Public fitting entry points delegate to complete operations at the same level:
@@ -215,7 +219,8 @@ from floating-point roundoff are clipped in `TaskDeltaR2Result.delta_r2`;
 `raw_delta_r2` retains the original values. Single-trial ridge comparisons use
 the actual penalized fit and preserve signed differences.
 All ΔR² entry points record one shared activity schema built by
-`delta_r2_activity`, and compute R² pairs through `nested_ols_delta`; the
+`delta_r2_activity`, and compute R² pairs through
+`_conventional.nested_ols_delta`; the
 result constructor rejects differences below `-NESTED_OLS_TOLERANCE`.
 
 Single-trial ridge projects task columns and signals off the nuisance span,
@@ -426,7 +431,7 @@ the number of distinct `ρ` values: unbinned per-vertex `ρ` (for example 1,750
 values × 533 candidates × 12 runs) is impractical, and callers bin it
 (`regularized_pilot.py` uses steps of 0.02). All `ρ` subsets must share one
 restricted dof (the rank of the whitened `C` must not change with `ρ`);
-otherwise `ValueError` is raised. Input validation lives in `_reml_inputs`.
+otherwise `ValueError` is raised. Input validation lives in `reml`.
 Zero-feature signals, non-finite inputs, shape mismatches, `|ρ| >= 1`, an empty
 candidate iterable, and a candidate with the wrong number of groups raise
 `ValueError`; candidate errors name the candidate index, and a candidate may be
@@ -501,7 +506,7 @@ rule, `provenance.validate_relative_path`, governs URIs and BIDS projection
 paths: POSIX, no traversal or empty parts, components `[A-Za-z0-9+_.-]+`.
 Annotation, metadata, and model-key text is stored as given, even if it looks
 like a path: callers must not put secrets or environment details in
-annotations or metadata; they are written verbatim. `metadata_fingerprint`
+annotations or metadata; they are written verbatim. `data_fingerprint`
 hashes source metadata (not file contents) and is absent for incomplete sources. Each activity records `software`, which
 analysis identities exclude. Execution IDs are fresh UUIDs per attempt.
 
@@ -513,11 +518,11 @@ does not install handlers. Applications choose the destination and log level.
 `emit_event()` creates a lifecycle record; `append_event_history()` retains
 the most recent eight events in provenance.
 
-Fit and comparison entry points use the private `fit_operation()` context
-manager. Their statistical steps remain explicit in each caller. The context
+Fit, comparison, HRF-selection and ridge-scoring entry points use the private
+`fit_operation()` context manager. Their statistical steps remain explicit in each caller. The context
 owns execution IDs and logging context. Normal exit logs completion; an exception
 logs failure and is re-raised. No call on the yielded metadata is required to
-complete the scope. Callers set `operation.analysis_id` explicitly when the model
+complete the scope. Callers set `operation.analysis_fingerprint` explicitly when the model
 identity becomes available.
 
 `build_fit_provenance(operation, activity, warnings=...)` independently constructs
@@ -527,7 +532,7 @@ Fit entry points build provenance and construct the result inside the scope, so
 errors in either still produce a failure log. The provenance completion snapshot
 and the completion log share event names and identities but have separate
 timestamps and sequence numbers: the log is generated only on successful exit.
-Start records omit `analysis_id`; completion includes it when metadata identity
+Start records omit `analysis_fingerprint`; completion includes it when metadata identity
 is available.
 Each nested fit or normalization starts a fresh ID scope and restores its
 caller’s context on exit. Omitted `bind_context()` fields inherit the parent value; explicitly passing
@@ -550,7 +555,8 @@ preserved; source fingerprints describe metadata, not BOLD contents.
 
 Ridge CV reads the final penalty explicitly from `tuning["all"]["selection"]`.
 The final refit does not depend on which tuning scope ran last.
-`tuning_provenance()` and `link_final_provenance()` take `encoding_mode`
+`tuning_provenance()` and `link_final_provenance()` (in
+`workflow.ridge_provenance`) take `encoding_mode`
 explicitly, so additional provenance activities do not change where metadata
 is read. `link_final_provenance()` returns a new result with independent block
 provenance; callers must use its return value. Numerical arrays are shared and
@@ -610,7 +616,7 @@ provenance through its dedicated cache/import helpers.
 ## Provenance digests
 
 `SourceRef` accepts an optional caller-supplied `sha256` (64 lowercase hex
-characters). It enters the metadata fingerprint and is emitted as the BEP028
+characters). It enters the data fingerprint and is emitted as the BEP028
 `Digest` of the file entity. The earlier ban on a `digest` key was removed on
 2026-10-02: a content digest of imaging data is not identifying, and BEP028
 defines `Digest`.

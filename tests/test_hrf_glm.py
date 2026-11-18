@@ -26,7 +26,7 @@ def _selected_fit(data, model, selection):
 def test_voxelwise_contrasts_match_independent_run_glms(hrf_glm_problem, noise_model):
     """Verify voxelwise contrasts match independent run GLMs."""
     data, model, selection, designs = hrf_glm_problem
-    model = replace(model, noise_model=noise_model)
+    model = model.replace(noise_model=noise_model)
     result = _selected_fit(data, model, selection)
     for feature, cid in enumerate(selection.hrf_indices[:4]):
         contrasts = {name: [] for name in model.contrasts}
@@ -42,7 +42,7 @@ def test_voxelwise_contrasts_match_independent_run_glms(hrf_glm_problem, noise_m
             np.testing.assert_allclose(
                 result.run_r2[run][feature], 1 - sse[-1] / sst[-1]
             )
-            pd.testing.assert_frame_equal(result.group_design(run, cid), design)
+            pd.testing.assert_frame_equal(result.rebuild_group_design(run, cid), design)
             for name, column in [("stimulus", "stimulus"), ("rt_effect", "rt")]:
                 vector = np.zeros(matrix.shape[1])
                 vector[design.columns.get_loc(column)] = 1
@@ -85,7 +85,7 @@ def test_canonical_assignment_matches_existing_api(hrf_glm_problem, noise_model)
         confounds=data.confounds,
     )
     selection = select_hrfs(selection_data, library=HrfLibrary.from_parameters([]))
-    model = replace(model, hrf_model="spm", noise_model=noise_model)
+    model = model.replace(hrf_model="spm", noise_model=noise_model)
     actual = fit(data, model, hrf_selection=selection)
     expected = fit(data, model)
     for name in model.contrasts:
@@ -97,13 +97,13 @@ def test_canonical_assignment_matches_existing_api(hrf_glm_problem, noise_model)
             )
     np.testing.assert_allclose(actual.r2, expected.r2, atol=1e-12)
     for run, design in enumerate(expected.design_matrices):
-        pd.testing.assert_frame_equal(actual.group_design(run, 0), design)
+        pd.testing.assert_frame_equal(actual.rebuild_group_design(run, 0), design)
 
 
 def test_delta_r2_uses_nested_ols_with_selected_hrfs(hrf_glm_problem):
     """Verify delta R-squared uses nested OLS with selected HRFs."""
     data, model, selection, designs = hrf_glm_problem
-    model = replace(model, noise_model="ar1")
+    model = model.replace(noise_model="ar1")
     result = _selected_fit(data, model, selection)
     delta = task_delta_r2(data, model, result)
     for feature, cid in enumerate(selection.hrf_indices[:4]):
@@ -200,9 +200,9 @@ def test_result_owns_designs_and_records_effective_model(hrf_glm_problem):
         assert not values.flags.writeable
         with pytest.raises(ValueError):
             values.flat[0] = 0
-    design = result.group_design(0, 1)
+    design = result.rebuild_group_design(0, 1)
     design.iloc[:, :] = 0
-    assert result.group_design(0, 1).to_numpy().any()
+    assert result.rebuild_group_design(0, 1).to_numpy().any()
     np.testing.assert_array_equal(result.hrf_indices, selection.hrf_indices)
     assert result.selection_provenance == selection.provenance
     info = result.provenance.to_dict()["activities"][-1]
@@ -213,7 +213,7 @@ def test_result_owns_designs_and_records_effective_model(hrf_glm_problem):
     assert info["hrf_normalization"] == "peak_one_event_response"
     assert result.provenance.analysis_fingerprint
     # An ignored fixed-HRF choice must not alter the effective model identity.
-    other = _selected_fit(data, replace(model, hrf_model="spm"), selection)
+    other = _selected_fit(data, model.replace(hrf_model="spm"), selection)
     assert (
         result.provenance.analysis_fingerprint == other.provenance.analysis_fingerprint
     )
@@ -225,7 +225,7 @@ def test_delta_rejects_a_different_analysis(hrf_glm_problem, change):
     data, model, selection, _ = hrf_glm_problem
     result = _selected_fit(data, model, selection)
     if change == "model":
-        model = replace(model, noise_model="ar1")
+        model = model.replace(noise_model="ar1")
     else:
         events, confounds = data.events, data.confounds
         sources = [glm_run_sources(r) for r in range(3)]
@@ -275,10 +275,10 @@ def test_custom_hrf_keeps_condition_and_confound_names_distinct(hrf_glm_problem)
     data = from_arrays(
         data.signals, data.events, frame_times=data.frame_times, confounds=confounds
     )
-    model = replace(model, confounds=("motion", "stimulus_kernel"))
+    model = model.replace(confounds=("motion", "stimulus_kernel"))
     result = _selected_fit(data, model, selection)
     for run, cid in result.group_design_provenance:
-        actual = result.group_design(run, cid)
+        actual = result.rebuild_group_design(run, cid)
         expected = hrf_glm_oracle_design(
             data.events[run],
             data.frame_times[run],
@@ -289,8 +289,8 @@ def test_custom_hrf_keeps_condition_and_confound_names_distinct(hrf_glm_problem)
         pd.testing.assert_frame_equal(actual, expected)
 
 
-def test_selected_delta_requires_completeglm_run_sources(hrf_glm_problem):
-    """Verify selected delta requires completeglm run sources."""
+def test_selected_delta_succeeds_with_anonymous_run_sources(hrf_glm_problem):
+    """Verify selected delta succeeds with anonymous in-memory run sources."""
     data, model, selection, _ = hrf_glm_problem
     anonymous = from_arrays(
         data.signals,
@@ -299,8 +299,8 @@ def test_selected_delta_requires_completeglm_run_sources(hrf_glm_problem):
         confounds=data.confounds,
     )
     result = _selected_fit(anonymous, model, selection)
-    with pytest.raises(ValueError, match="fingerprint|source|provenance"):
-        task_delta_r2(anonymous, model, result)
+    delta = task_delta_r2(anonymous, model, result)
+    assert delta.delta_r2 is not None
 
 
 def test_selected_delta_handles_constant_target_after_hrf_transfer(hrf_glm_problem):
@@ -370,7 +370,7 @@ def test_fit_rejects_invalid_contrasts_for_any_assignment(
     signature = "axis-v1"
     if undefined_assignment:
         selection, signature = _undefined_selection(data), None
-    bad_model = replace(model, contrasts={"bad": contrast})
+    bad_model = model.replace(contrasts={"bad": contrast})
     with pytest.raises(ValueError, match=message):
         fit(data, bad_model, hrf_selection=selection, feature_signature=signature)
 
@@ -433,7 +433,7 @@ def task_model_problem(two_candidate_library):
 
 def test_selected_glm_group_designs_equal_scored_task_columns(task_model_problem):
     """Verify selected GLM group designs equal scored task columns."""
-    from boldtailor._hrf_cv import prepare_runs
+    from boldtailor._run_design import prepare_runs
     from boldtailor._hrf_design import hrf_model
     from boldtailor._task_design import expand_events, task_columns
 
@@ -442,7 +442,7 @@ def test_selected_glm_group_designs_equal_scored_task_columns(task_model_problem
     runs = prepare_runs(data, library, model.task_model)
     assert result.group_design_provenance
     for run, cid in result.group_design_provenance:
-        design = result.group_design(run, cid)
+        design = result.rebuild_group_design(run, cid)
         scored = runs[run].task_design(cid)
         expected = task_columns(
             expand_events(data.events[run], model.task_model, run),
@@ -459,11 +459,11 @@ def test_selected_glm_group_designs_equal_scored_task_columns(task_model_problem
         assert list(design.columns[scored.shape[1] :]) == ["motion", "constant"]
     assert (
         "missing_response_time"
-        in result.group_design(1, int(selection.hrf_indices[0])).columns
+        in result.rebuild_group_design(1, int(selection.hrf_indices[0])).columns
     )
     assert (
         "missing_response_time"
-        not in result.group_design(0, int(selection.hrf_indices[0])).columns
+        not in result.rebuild_group_design(0, int(selection.hrf_indices[0])).columns
     )
     activity = result.provenance.to_dict()["activities"][-1]
     assert activity["task_model"] == model.task_model.to_dict()
@@ -490,7 +490,7 @@ def test_selected_glm_spm_group_also_uses_shared_task_columns(task_model_problem
             min_onset=model.min_onset,
             oversampling=model.oversampling,
         )
-        design = result.group_design(run, 0)
+        design = result.rebuild_group_design(run, 0)
         np.testing.assert_array_equal(
             design.iloc[:, : expected.shape[1]].to_numpy(), expected.to_numpy()
         )
@@ -508,7 +508,7 @@ def test_selected_glm_setting_mismatch_names_the_required_values(
     with pytest.raises(ValueError, match=r"-24\.0.*50|50.*-24\.0"):
         fit(
             data,
-            replace(model, **model_changes),
+            model.replace(**model_changes),
             hrf_selection=selection,
             feature_signature="axis-tm",
         )
@@ -543,7 +543,7 @@ def test_selected_glm_rejects_mismatched_selection_settings(
     with pytest.raises(ValueError, match=message):
         fit(
             data,
-            replace(model, **model_changes),
+            model.replace(**model_changes),
             hrf_selection=selection,
             feature_signature="axis-tm",
         )
@@ -562,7 +562,7 @@ def test_selected_glm_accepts_selection_on_a_subset_task_model(task_model_proble
     )
     result = fit(data, model, hrf_selection=narrow, feature_signature="axis-tm")
     for run, cid in result.group_design_provenance:
-        design = result.group_design(run, cid)
+        design = result.rebuild_group_design(run, cid)
         expected = task_columns(
             expand_events(data.events[run], model.task_model, run),
             data.frame_times[run],
@@ -603,7 +603,7 @@ def test_selected_glm_reports_design_errors_with_the_run_once(task_model_problem
     ):
         fit(
             data,
-            replace(model, task_model=strict, contrasts={"task": {"task": 1}}),
+            model.replace(task_model=strict, contrasts={"task": {"task": 1}}),
             hrf_selection=chosen,
             feature_signature="axis-tm",
         )
@@ -683,7 +683,7 @@ def test_task_model_selected_glm_matches_nilearn_on_known_amplitudes(
     )
     result = fit(data, model, hrf_selection=selection, feature_signature="axis-oracle")
     for feature, cid in enumerate(_TRUE_CIDS):
-        designs = [result.group_design(run, cid) for run in range(3)]
+        designs = [result.rebuild_group_design(run, cid) for run in range(3)]
         expected = _nilearn_equal_weight(
             data.signals, designs, feature, "response_time"
         )
@@ -726,7 +726,9 @@ def test_selected_glm_rebuilds_group_designs_on_demand(hrf_glm_problem):
     compiled, _ = compile_group_designs(data, model, selection)
     assert set(result.group_design_provenance) == set(compiled)
     for (run, cid), design in compiled.items():
-        pd.testing.assert_frame_equal(result.group_design(run, cid), design.matrix)
+        pd.testing.assert_frame_equal(
+            result.rebuild_group_design(run, cid), design.matrix
+        )
     assert not hasattr(result, "group_designs")
     assert not any(
         isinstance(value, pd.DataFrame)
@@ -748,7 +750,7 @@ def test_selected_glm_group_design_rejects_pairs_that_were_not_fitted(
     result = _selected_fit(data, model, narrow)
     assert set(result.group_design_provenance) == {(r, 1) for r in range(3)}
     with pytest.raises(KeyError):
-        result.group_design(*key)
+        result.rebuild_group_design(*key)
 
 
 def test_explicit_group_design_rebuild_and_materialization(hrf_glm_problem):

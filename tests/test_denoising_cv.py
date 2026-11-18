@@ -17,21 +17,20 @@ import numpy as np
 import pytest
 from scipy.linalg import block_diag
 
-from boldtailor._denoising_cv import (
+from boldtailor.denoising import (
+    analysis_components,
     choose_count,
+    onoff_r2,
+    pool_masks,
     prepare_scoring,
+    run_components,
     score_count,
     select_component_count,
     validate_counts,
     validate_pcstop,
 )
-from boldtailor._denoising_pool import (
-    analysis_components,
-    onoff_r2,
-    pool_masks,
-    run_components,
-)
-from boldtailor._hrf_design import MIN_ONSET, OVERSAMPLING, hrf_model
+from boldtailor._hrf_design import hrf_model
+from boldtailor._constants import MIN_ONSET, OVERSAMPLING
 from boldtailor._task_design import run_task_columns
 from boldtailor.data import from_arrays
 from boldtailor.hrf_selection import select_hrfs, subset_runs
@@ -419,7 +418,7 @@ def test_scoring_reuses_cached_task_columns(fixture, base, monkeypatch):
     # Run designs (and their blocks) are cached, so a repeated setup must
     # not convolve the task design again for any run or HRF.
     """Verify scoring reuses cached task columns."""
-    from boldtailor._hrf_cv import RunDesign
+    from boldtailor._run_design import RunDesign
 
     data, model = fixture.data, fixture.task_model
     want = setup_for(data, model, fixture.library, base[0])

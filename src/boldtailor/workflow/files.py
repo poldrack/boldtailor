@@ -34,7 +34,7 @@ class RunInputs:
     bold_json: Path
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class RawRun:
     inputs: RunInputs
     image: nib.Cifti2Image
@@ -217,6 +217,18 @@ def odd_even_parity(runs):
         odd=[i for i, r in enumerate(runs) if r.number % 2],
         even=[i for i, r in enumerate(runs) if not r.number % 2],
     )
+
+
+def min_runs_per_half(hrf_method, *, ridge_cv=False, optimized=True):
+    """Runs each odd/even half needs for split HRF selection or nested ridge CV.
+
+    CV selection needs two runs and REML one. Ridge CV nests that selection in
+    leave-one-run-out tuning, adding a run; canonical HRFs need two for tuning.
+    """
+    selection = 1 if hrf_method == "reml" else 2
+    if not ridge_cv:
+        return selection
+    return selection + 1 if optimized else 2
 
 
 def reaction_times(runs, *, missing_ok=False):

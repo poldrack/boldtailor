@@ -1,23 +1,30 @@
 """Owned results for HRF selection and independent evaluation."""
 
 from dataclasses import dataclass
+from hashlib import sha256
 import numpy as np
 import pandas as pd
 
 from boldtailor._arrays import (
     copy_array_fields_in_place,
     freeze_sequence_fields_in_place,
+    owned_table,
     readonly_array,
     set_fields_in_place,
 )
-from boldtailor.data import _owned_table
 from boldtailor.hrf_library import PARAMETER_NAMES, HrfLibrary
 from boldtailor.model import TaskModel
 from boldtailor.provenance import ProvenanceRecord
 from boldtailor.reml import RemlFit, RemlSelection
 
 
-@dataclass(frozen=True, kw_only=True)
+def hrf_assignment_fingerprint(hrf_indices) -> str:
+    """Digest of an HRF assignment, shared by everything that records or checks one."""
+    ids = np.ascontiguousarray(hrf_indices, dtype="<i8")
+    return sha256(ids.tobytes()).hexdigest()
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
 class RemlHrfDiagnostics:
     """Likelihood comparisons and search qualifications, never prediction scores."""
 
@@ -36,7 +43,7 @@ class RemlHrfDiagnostics:
             raise ValueError("delta_criterion must have one value per feature")
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)
 class HrfSelectionResult:
     hrf_indices: np.ndarray
     cv_r2: np.ndarray | None
@@ -69,11 +76,11 @@ class HrfSelectionResult:
                 "REML selection requires REML diagnostics and no CV scores"
             )
         freeze_sequence_fields_in_place(self, ("run_labels",))
-        set_fields_in_place(self, _eligibility=_owned_table(self._eligibility))
+        set_fields_in_place(self, _eligibility=owned_table(self._eligibility))
 
     @property
     def eligibility(self):
-        return _owned_table(self._eligibility)
+        return owned_table(self._eligibility)
 
     @property
     def parameter_bound_flags(self) -> np.ndarray:
@@ -109,7 +116,7 @@ class HrfSelectionResult:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)
 class HrfEvaluationResult:
     training_selection: HrfSelectionResult
     training_amplitudes: np.ndarray
@@ -132,3 +139,23 @@ class HrfEvaluationResult:
         amplitudes = self.training_amplitudes
         if amplitudes.ndim != 2 or amplitudes.shape[0] != len(self.amplitude_names):
             raise ValueError("training_amplitudes needs one row per amplitude name")
+
+
+def validate_selection(data, selection, signature):
+    """Validate an HrfSelectionResult against data, library, and signature."""
+    if not isinstance(selection, HrfSelectionResult):
+        raise ValueError("selection must be an HrfSelectionResult")
+    if signature != selection.feature_signature:
+        raise ValueError("feature_signature must match selection")
+    ids = selection.hrf_indices
+    if ids.shape != (data.n_features,):
+        raise ValueError("selection feature count must match data")
+    activity = selection.provenance.latest_activity
+    assignment = hrf_assignment_fingerprint(ids)
+    if activity.get("library_fingerprint") != selection.library.fingerprint:
+        raise ValueError("selection library fingerprint does not match identity")
+    if np.any(ids < -1) or np.any(ids >= len(selection.library.candidates)):
+        raise ValueError("selection contains invalid HRF IDs")
+    if activity.get("hrf_assignment_fingerprint") != assignment:
+        raise ValueError("selection HRF assignment identity does not match provenance")
+    return assignment

@@ -1,213 +1,7 @@
-"""Nuisance-projected sufficient statistics and data-independent design caches."""
-
-from collections import namedtuple
-from functools import lru_cache
-from hashlib import sha256
-import json
+"""Nuisance-projected sufficient statistics and leave-one-run-out HRF scores."""
 
 import numpy as np
 import pandas as pd
-
-from boldtailor._hrf_design import MIN_ONSET, OVERSAMPLING, hrf_model
-from boldtailor._single_trial_design import (
-    _nuisance_matrix,
-    _validate_events,
-    compile_trial_run,
-)
-from boldtailor._single_trial_fit import project_trial_design
-from boldtailor._task_design import expand_events, task_columns
-from boldtailor.data import from_arrays
-from boldtailor.model import TaskModel
-
-_Block = namedtuple("_Block", ["x", "qp", "a", "raw"])
-
-
-def _basis(columns):
-    u, s, _ = np.linalg.svd(columns, full_matrices=False)
-    return u[:, s > s[0] * max(columns.shape) * np.finfo(float).eps]
-
-
-def _profiled_basis(p, q):
-    """Orthonormal basis of profiled columns after confound projection."""
-    if p.shape[1] == 0:
-        return np.zeros((len(q), 0))
-    pr = p - q @ (q.T @ p)
-    tolerance = np.linalg.norm(p, axis=0) * len(p) * np.finfo(float).eps
-    if np.any(np.linalg.norm(pr, axis=0) <= tolerance):
-        raise ValueError("profiled column has no support outside nuisance span")
-    basis = _basis(pr)
-    if basis.shape[1] != p.shape[1]:
-        raise ValueError("profiled columns are rank deficient")
-    return basis
-
-
-def _check_task_rank(xr, x, dof):
-    scale = np.linalg.norm(xr, axis=0)
-    tolerance = np.linalg.norm(x, ord=2) * max(x.shape) * np.finfo(float).eps
-    if np.any(scale <= tolerance):
-        raise ValueError("task column has no support outside nuisance span")
-    if _basis(xr / scale).shape[1] != x.shape[1]:
-        raise ValueError("task columns are rank deficient after nuisance projection")
-    if dof - x.shape[1] <= 0:
-        raise ValueError("task model requires positive residual degrees of freedom")
-
-
-class RunDesign:
-    """Cached timing, modulator amplitudes, and confounds: never retains BOLD."""
-
-    def __init__(self, expanded, times, nuisance, library, task_model, fingerprint):
-        self.expanded = expanded
-        task_rows = expanded.trial_type == "task"
-        self.events = expanded.loc[task_rows, ["onset", "duration"]].reset_index(
-            drop=True
-        )
-        self.times, self.nuisance, self.library = times, nuisance, library
-        self.task_model, self.fingerprint = task_model, fingerprint
-        self.q = _basis(nuisance)
-        self.k = len(task_model.regressor_names)
-        self.eligibility, self.trial_eligibility, self._blocks = {}, {}, {}
-
-    def task_design(self, candidate_id):
-        """Nilearn task and profiled columns for one candidate on this run."""
-        return task_columns(
-            self.expanded,
-            self.times,
-            hrf_model(self.library.candidates[candidate_id]),
-            min_onset=MIN_ONSET,
-            oversampling=OVERSAMPLING,
-        )
-
-    def _build(self, candidate_id):
-        columns = self.task_design(candidate_id)
-        x = columns[list(self.task_model.regressor_names)].to_numpy()
-        profiled = [c for c in self.task_model.profiled_names if c in columns]
-        qp = _profiled_basis(columns[profiled].to_numpy(), self.q)
-        q = np.column_stack([self.q, qp])
-        xr = x - q @ (q.T @ x)
-        _check_task_rank(xr, x, len(self.times) - q.shape[1])
-        return _Block(xr, qp, xr.T @ xr, x)
-
-    def block(self, candidate_id):
-        """Projected and raw task columns, profiled basis, A; zeros if ineligible."""
-        if candidate_id not in self._blocks:
-            try:
-                self._blocks[candidate_id] = self._build(candidate_id)
-                self.eligibility[candidate_id] = (True, "")
-            except ValueError as error:
-                self.eligibility[candidate_id] = (False, str(error))
-                empty = np.zeros((len(self.times), self.k))
-                self._blocks[candidate_id] = _Block(
-                    empty,
-                    np.zeros((len(self.times), 0)),
-                    np.zeros((self.k, self.k)),
-                    empty,
-                )
-        return self._blocks[candidate_id]
-
-    def eligible(self, candidate_id):
-        self.block(candidate_id)
-        return self.eligibility[candidate_id]
-
-    @lru_cache(maxsize=256)
-    def trial_matrix(self, candidate_id):
-        confounds = pd.DataFrame(self.nuisance[:, :-1])
-        confounds.columns = [f"n{i}" for i in range(confounds.shape[1])]
-        x, _, _ = compile_trial_run(
-            self.events,
-            self.times,
-            confounds,
-            "design",
-            hrf=self.library.candidates[candidate_id],
-        )
-        values = x.to_numpy()
-        values.setflags(write=False)
-        return values
-
-    def trial_eligible(self, candidate_id):
-        """Estimability of the single-trial design; not used by selection."""
-        if candidate_id not in self.trial_eligibility:
-            try:
-                project_trial_design(self.trial_matrix(candidate_id), self.nuisance)
-                self.trial_eligibility[candidate_id] = (True, "")
-            except ValueError as error:
-                self.trial_eligibility[candidate_id] = (False, str(error))
-        return self.trial_eligibility[candidate_id]
-
-
-@lru_cache(maxsize=32)
-def _cached_design(
-    expanded_bytes,
-    names_bytes,
-    times_bytes,
-    nuisance_bytes,
-    n_columns,
-    library,
-    task_model,
-):
-    values = np.frombuffer(expanded_bytes, dtype="<f8").reshape(-1, 3)
-    expanded = pd.DataFrame(values, columns=["onset", "duration", "modulation"])
-    expanded = expanded.assign(trial_type=json.loads(names_bytes))
-    times = np.frombuffer(times_bytes, dtype="<f8")
-    nuisance = np.frombuffer(nuisance_bytes, dtype="<f8").reshape(len(times), n_columns)
-    digest = sha256(
-        expanded_bytes
-        + names_bytes
-        + times_bytes
-        + nuisance_bytes
-        + str(n_columns).encode()
-        + library.fingerprint.encode()
-        + task_model.fingerprint.encode()
-    ).hexdigest()
-    return RunDesign(expanded, times, nuisance, library, task_model, digest)
-
-
-def _validate_onsets(events, times):
-    onsets = events["onset"].to_numpy(dtype=float)
-    if np.any(onsets < times[0] + MIN_ONSET) or np.any(onsets >= times[-1]):
-        raise ValueError("onset has no supported sampled response")
-
-
-def _run_inputs(events, times, confounds, task_model, r):
-    _validate_events(events, times, f"run-{r}")
-    _validate_onsets(events, times)
-    expanded = expand_events(events, task_model, r)
-    return expanded, _nuisance_matrix(confounds, len(times))
-
-
-def _labeled_inputs(events, times, confounds, task_model, label):
-    """As ``_run_inputs``, but every message leads with ``run '<label>'``."""
-    try:
-        _validate_events(events, times, label)
-        _validate_onsets(events, times)
-        nuisance = _nuisance_matrix(confounds, len(times))
-    except ValueError as error:
-        raise ValueError(f"run '{label}': {error}") from error
-    return expand_events(events, task_model, f"'{label}'"), nuisance
-
-
-def prepare_runs(data, library, task_model=TaskModel(), labels=None):
-    """Cached run designs; with ``labels``, design errors name runs by label."""
-    runs = []
-    for r, (events, times, confounds) in enumerate(
-        zip(data.events, data.frame_times, data.confounds, strict=True)
-    ):
-        times = np.asarray(times, dtype=float)
-        if labels is None:
-            expanded, nuisance = _run_inputs(events, times, confounds, task_model, r)
-        else:
-            expanded, nuisance = _labeled_inputs(
-                events, times, confounds, task_model, labels[r]
-            )
-        payloads = (
-            np.asarray(
-                expanded[["onset", "duration", "modulation"]], dtype="<f8"
-            ).tobytes(),
-            json.dumps(list(expanded.trial_type)).encode(),
-            np.asarray(times, dtype="<f8").tobytes(),
-            np.asarray(nuisance, dtype="<f8").tobytes(),
-        )
-        runs.append(_cached_design(*payloads, nuisance.shape[1], library, task_model))
-    return tuple(runs)
 
 
 def _batched_products(run, yr, batch_size):
@@ -284,6 +78,39 @@ def loro_scores(a, b, c, energy):
     return scores
 
 
+def _best_candidates(scores, valid):
+    """Each scored feature's best candidate; near-ties keep the lowest ID."""
+    best = np.max(np.where(np.isfinite(scores), scores, -np.inf), axis=0)
+    chosen = valid & np.isfinite(best)
+    tolerance = 64 * np.finfo(float).eps * np.maximum(1, np.abs(best[chosen]))
+    indices = np.full(scores.shape[1], -1, dtype=int)
+    indices[chosen] = np.argmax(scores[:, chosen] >= best[chosen] - tolerance, axis=0)
+    return indices
+
+
+def _structural_eligibility(cid, runs):
+    """Whether every run can estimate this candidate, and why not."""
+    outcomes = [run.eligible(cid) for run in runs]
+    reasons = "; ".join(
+        f"run {r}: {reason}" for r, (ok, reason) in enumerate(outcomes) if not ok
+    )
+    return all(ok for ok, _ in outcomes), reasons
+
+
+def _eligibility_table(checked, n_candidates):
+    unchecked = (None, "unchecked")
+    return pd.DataFrame(
+        [
+            dict(
+                hrf_id=cid,
+                eligible=checked.get(cid, unchecked)[0],
+                reason=checked.get(cid, unchecked)[1],
+            )
+            for cid in range(n_candidates)
+        ]
+    )
+
+
 def choose_eligible(scores, runs):
     """Validate winners lazily; structural exclusions apply to every feature."""
     scores = scores.copy()
@@ -291,15 +118,7 @@ def choose_eligible(scores, runs):
 
     def check(cid):
         if cid not in checked:
-            outcomes = [r.eligible(cid) for r in runs]
-            checked[cid] = (
-                all(ok for ok, _ in outcomes),
-                "; ".join(
-                    f"run {r}: {reason}"
-                    for r, (ok, reason) in enumerate(outcomes)
-                    if not ok
-                ),
-            )
+            checked[cid] = _structural_eligibility(cid, runs)
             if not checked[cid][0]:
                 scores[cid] = -np.inf
         return checked[cid][0]
@@ -307,42 +126,13 @@ def choose_eligible(scores, runs):
     check(0)
     valid = np.any(np.isfinite(scores), axis=0)
     while True:
-        best = np.max(np.where(np.isfinite(scores), scores, -np.inf), axis=0)
-        indices = np.full(scores.shape[1], -1, dtype=int)
-        for v in np.flatnonzero(valid & np.isfinite(best)):
-            tolerance = 64 * np.finfo(float).eps * max(1, abs(best[v]))
-            indices[v] = np.flatnonzero(scores[:, v] >= best[v] - tolerance)[0]
+        indices = _best_candidates(scores, valid)
         if all([check(int(cid)) for cid in np.unique(indices[indices >= 0])]):
             break
-    if not any(ok for ok, _ in checked.values()):
-        for cid in range(len(scores)):
-            if check(cid):
-                break
-        else:
-            raise ValueError("no eligible, estimable HRF candidate across all runs")
+    if not any(ok for ok, _ in checked.values()) and not any(
+        check(cid) for cid in range(len(scores))
+    ):
+        raise ValueError("no eligible, estimable HRF candidate across all runs")
     if np.any(valid & (indices < 0)):
         raise ValueError("no eligible HRF with finite prediction score")
-    table = pd.DataFrame(
-        [
-            dict(
-                hrf_id=cid,
-                eligible=checked.get(cid, (None, "unchecked"))[0],
-                reason=checked.get(cid, (None, "unchecked"))[1],
-            )
-            for cid in range(len(scores))
-        ]
-    )
-    return indices, scores, table
-
-
-def subset_runs(data, indices):
-    """Subset run data and source records together without relabeling features."""
-    signals, events, times = data.signals, data.events, data.frame_times
-    confounds, sources = data.confounds, data.provenance.sources
-    return from_arrays(
-        [signals[i] for i in indices],
-        [events[i] for i in indices],
-        frame_times=[times[i] for i in indices],
-        confounds=[confounds[i] for i in indices],
-        sources=[sources[i] for i in indices],
-    )
+    return indices, scores, _eligibility_table(checked, len(scores))

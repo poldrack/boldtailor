@@ -8,29 +8,25 @@ import numpy as np
 import pandas as pd
 
 from boldtailor._conventional import fit_designs
-from boldtailor._deprecation import UNSET, _Unset, deprecated
 from boldtailor._fit_diagnostics import (
     DIAGNOSTIC_NOISE_MODEL,
     NESTED_OLS_TOLERANCE,
     rank_warnings,
     delta_r2_activity,
     delta_r2_identity,
-    nested_ols_delta,
     validate_result_dimensions,
 )
+from boldtailor._conventional import nested_ols_delta
 from boldtailor._fit_lifecycle import build_fit_provenance, fit_operation
 from boldtailor.model import (
     ContrastValue,
-    _prepare_contrasts,
-    _validate_noise_model,
     contrast_metadata,
     contrasts_from_metadata,
+    prepare_contrasts,
+    validate_noise_model,
 )
 from boldtailor.prepared import PreparedDesignAnalysis
-from boldtailor.provenance import (
-    _freeze_mapping,
-    analysis_fingerprint,
-)
+from boldtailor.provenance import analysis_fingerprint, freeze_mapping
 from boldtailor.results import (
     AnalysisResult,
     TaskDeltaR2Result,
@@ -56,8 +52,8 @@ def fit_prepared(
     with fit_operation("fit", prepared.provenance) as operation:
         fit_spec = _prepare_fit_spec(contrasts, noise_model, model_metadata)
         model = _model_identity(prepared, fit_spec)
-        operation.analysis_id = analysis_fingerprint(
-            prepared.provenance.metadata_fingerprint, model
+        operation.analysis_fingerprint = analysis_fingerprint(
+            prepared.provenance.data_fingerprint, model
         )
         designs = prepared._design_matrices
         numerical = fit_designs(
@@ -77,24 +73,19 @@ def fit_prepared(
 def task_delta_r2_prepared(
     prepared: PreparedDesignAnalysis,
     full_result: AnalysisResult,
-    *,
-    contrasts: Mapping[str, ContrastValue] | _Unset = UNSET,
-    noise_model: str | _Unset = UNSET,
-    model_metadata: Mapping[str, object] | None | _Unset = UNSET,
 ) -> TaskDeltaR2Result:
     """Nested-OLS task delta r-squared for a :func:`fit_prepared` result.
 
     The contrasts, noise model, and model metadata are read from
-    ``full_result``'s provenance. Passing them again is deprecated; supplied
-    values must match the stored model.
+    ``full_result``'s provenance.
     """
     with fit_operation("task_delta_r2_prepared", full_result.provenance) as operation:
-        fit_spec = _parent_fit_spec(full_result, contrasts, noise_model, model_metadata)
-        parent_id, comparison_id = _prepare_comparison_identity(
-            prepared, fit_spec, prepared.provenance.metadata_fingerprint
+        fit_spec = _stored_fit_spec(full_result)
+        parent_fingerprint, comparison_fingerprint = _prepare_comparison_identity(
+            prepared, fit_spec, prepared.provenance.data_fingerprint
         )
-        operation.analysis_id = comparison_id
-        _validate_prepared_parent(prepared, full_result, parent_id)
+        operation.analysis_fingerprint = comparison_fingerprint
+        _validate_prepared_parent(prepared, full_result, parent_fingerprint)
         nuisance_designs = _nuisance_designs(prepared)
         full_r2, nuisance_r2 = nested_ols_delta(
             prepared.signals,
@@ -113,42 +104,14 @@ def task_delta_r2_prepared(
             fit_spec,
             nuisance_designs,
             comparison,
-            parent_id,
+            parent_fingerprint,
         )
         provenance = build_fit_provenance(operation, activity)
         return replace(comparison, _provenance=provenance)
 
 
-def _parent_fit_spec(
-    full_result: AnalysisResult,
-    contrasts: object,
-    noise_model: object,
-    model_metadata: object,
-) -> _PreparedFitSpec:
-    stored = _stored_fit_spec(full_result)
-    if all(value is UNSET for value in (contrasts, noise_model, model_metadata)):
-        return stored
-    deprecated(
-        "task_delta_r2_prepared(contrasts=, noise_model=, model_metadata=) is "
-        "deprecated; the model is read from full_result's provenance",
-        stacklevel=4,
-    )
-    supplied = _prepare_fit_spec(
-        stored.contrasts if contrasts is UNSET else contrasts,
-        "ar1" if noise_model is UNSET else noise_model,
-        None if model_metadata is UNSET else model_metadata,
-    )
-    if supplied != stored:
-        raise ValueError(
-            "supplied contrasts, noise_model, or model_metadata disagree with the "
-            "full result's provenance identity"
-        )
-    return stored
-
-
 def _stored_fit_spec(full_result: AnalysisResult) -> _PreparedFitSpec:
-    activities = full_result.provenance.activity_records()
-    model = activities[-1].get("model") if activities else None
+    model = full_result.provenance.latest_activity.get("model")
     if not isinstance(model, Mapping) or model.get("kind") != "prepared_design":
         raise ValueError("full_result must be an AnalysisResult from fit_prepared")
     return _prepare_fit_spec(
@@ -161,16 +124,20 @@ def _stored_fit_spec(full_result: AnalysisResult) -> _PreparedFitSpec:
 def _prepare_comparison_identity(
     prepared: PreparedDesignAnalysis,
     fit_spec: _PreparedFitSpec,
-    data_id: str | None,
+    data_fingerprint: str | None,
 ) -> tuple[str | None, str | None]:
-    parent_id = analysis_fingerprint(data_id, _model_identity(prepared, fit_spec))
-    comparison_id = _prepared_comparison_id(data_id, parent_id, fit_spec)
-    return parent_id, comparison_id
+    parent_fingerprint = analysis_fingerprint(
+        data_fingerprint, _model_identity(prepared, fit_spec)
+    )
+    comparison_fingerprint = _prepared_comparison_fingerprint(
+        data_fingerprint, parent_fingerprint, fit_spec
+    )
+    return parent_fingerprint, comparison_fingerprint
 
 
-def _prepared_comparison_id(
-    data_id: str | None,
-    parent_id: str | None,
+def _prepared_comparison_fingerprint(
+    data_fingerprint: str | None,
+    parent_fingerprint: str | None,
     fit_spec: _PreparedFitSpec,
 ) -> str | None:
     identity = delta_r2_identity(
@@ -178,19 +145,19 @@ def _prepared_comparison_id(
         inferential_noise_model=fit_spec.noise_model,
         nuisance_model=_PREPARED_NUISANCE_MODEL,
     )
-    return analysis_fingerprint(parent_id, identity)
+    return analysis_fingerprint(parent_fingerprint, identity)
 
 
 def _validate_prepared_parent(
     prepared: PreparedDesignAnalysis,
     full_result: AnalysisResult,
-    parent_id: str | None,
+    parent_fingerprint: str | None,
 ) -> None:
-    if parent_id is None:
+    if parent_fingerprint is None:
         raise ValueError(
             "task delta r-squared requires fingerprintable prepared sources"
         )
-    if full_result.provenance.analysis_fingerprint != parent_id:
+    if full_result.provenance.analysis_fingerprint != parent_fingerprint:
         raise ValueError(
             "full result provenance identity does not match this data and model (identity uses source metadata and sha256 when supplied)"
         )
@@ -230,12 +197,12 @@ def _prepared_delta_activity(
     fit_spec: _PreparedFitSpec,
     nuisance_designs: tuple[pd.DataFrame, ...],
     comparison: TaskDeltaR2Result,
-    parent_id: str | None,
+    parent_fingerprint: str | None,
 ) -> dict[str, object]:
     return {
         **delta_r2_activity(
             name="task_delta_r2_prepared",
-            parent_id=parent_id,
+            parent_fingerprint=parent_fingerprint,
             inferential_noise_model=fit_spec.noise_model,
             nuisance_model=dict(_PREPARED_NUISANCE_MODEL),
             undefined_features=0,
@@ -272,11 +239,11 @@ def _prepare_fit_spec(
 ) -> _PreparedFitSpec:
     if not isinstance(contrasts, Mapping):
         raise ValueError("contrasts must be a mapping")
-    normalized = _prepare_contrasts(contrasts)
+    normalized = prepare_contrasts(contrasts)
     if not isinstance(noise_model, str):
         raise ValueError("noise_model must be ols or ar1")
-    _validate_noise_model(noise_model)
-    metadata = _freeze_mapping(model_metadata)
+    validate_noise_model(noise_model)
+    metadata = freeze_mapping(model_metadata)
     return _PreparedFitSpec(
         contrasts=MappingProxyType(normalized),
         noise_model=noise_model,

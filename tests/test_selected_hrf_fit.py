@@ -64,7 +64,10 @@ def test_grouped_betas_and_r_squared_match_augmented_ols(selected_fixture, alpha
             # Custom convolution may use equivalent floating-point summation;
             # exact canonical compatibility is tested separately.
             np.testing.assert_allclose(
-                result.design.matrix(r, int(cid)), matrix, rtol=1e-11, atol=3e-12
+                result.design.rebuild_matrix(r, int(cid)),
+                matrix,
+                rtol=1e-11,
+                atol=3e-12,
             )
             sse.append(np.sum((y[:, v] - matrix @ expected) ** 2))
             null.append(
@@ -168,16 +171,20 @@ def test_grouped_results_own_nested_metadata_and_record_designs(selected_fixture
     for values in (
         *result.run_betas,
         result.design.hrf_indices,
-        *(result.design.matrix(r, c) for r in range(data.n_runs) for c in (0, 1, 2)),
+        *(
+            result.design.rebuild_matrix(r, c)
+            for r in range(data.n_runs)
+            for c in (0, 1, 2)
+        ),
     ):
         assert type(values) is np.ndarray
         assert not values.flags.writeable
         with pytest.raises(ValueError):
             values.flat[0] = 0
-    edited = result.design.matrix(0, 1).copy()
+    edited = result.design.rebuild_matrix(0, 1).copy()
     expected = edited.copy()
     edited[:] = 0
-    np.testing.assert_array_equal(result.design.matrix(0, 1), expected)
+    np.testing.assert_array_equal(result.design.rebuild_matrix(0, 1), expected)
     table = result.trial_table
     table.loc[0, "details"]["tags"].append(999)
     assert result.trial_table.loc[0, "details"] == {"tags": [0]}
@@ -191,7 +198,7 @@ def test_grouped_results_own_nested_metadata_and_record_designs(selected_fixture
 
 def test_selected_design_rebuilds_the_fitted_matrix_on_demand(selected_fixture):
     """Verify selected design rebuilds the fitted matrix on demand."""
-    from boldtailor._hrf_cv import prepare_runs
+    from boldtailor._run_design import prepare_runs
     from boldtailor.single_trial import fit_selected_hrfs
 
     data, selection = selected_fixture
@@ -200,7 +207,7 @@ def test_selected_design_rebuilds_the_fitted_matrix_on_demand(selected_fixture):
     )
     run = prepare_runs(data, selection.library)[0]
     expected = np.column_stack([run.trial_matrix(1), run.nuisance])
-    np.testing.assert_array_equal(result.design.matrix(0, 1), expected)
+    np.testing.assert_array_equal(result.design.rebuild_matrix(0, 1), expected)
     assert not hasattr(result.design, "matrices")
     assert len(result.design.design_fingerprint) == 64
     info = result.provenance.to_dict()["activities"][-1]
@@ -219,9 +226,9 @@ def test_selected_design_rejects_pairs_that_were_not_fitted(selected_fixture, ke
     result = fit_selected_hrfs(
         data, hrf_selection=narrow, feature_signature="ordered-axis"
     )
-    assert result.design.matrix(0, 1).shape[0] == len(data.frame_times[0])
+    assert result.design.rebuild_matrix(0, 1).shape[0] == len(data.frame_times[0])
     with pytest.raises(KeyError):
-        result.design.matrix(*key)
+        result.design.rebuild_matrix(*key)
 
 
 def _retained_bytes(value):
@@ -269,15 +276,14 @@ def test_result_memory_does_not_scale_with_selected_hrf_count(selected_fixture):
 
 
 def test_fit_run_returns_a_named_group_run_fit(selected_fixture):
-    """Verify fit run returns a named group run fit."""
-    from hashlib import sha256
-
+    """A run's fit carries its own design digest; no hash object is passed in."""
     from boldtailor import _selected_hrf_fit as module
     from boldtailor.hrf_selection import prepare_runs
 
     data, selection = selected_fixture
-    run = prepare_runs(data, selection.library)[0]
-    fit = module._fit_run(run, data.signals[0], selection.hrf_indices, 0.0, 0, sha256())
+    runs = prepare_runs(data, selection.library)
+    ids = selection.hrf_indices
+    fit = module._fit_run(runs[0], data.signals[0], ids, 0.0, 0)
     assert type(fit) is module.GroupRunFit
     assert [f.name for f in fields(module.GroupRunFit)] == [
         "betas",
@@ -285,8 +291,13 @@ def test_fit_run_returns_a_named_group_run_fit(selected_fixture):
         "nuisance_sse",
         "total_ss",
         "diagnostics",
-        "alphas",
+        "ridge_alphas",
+        "design_digest",
     ]
+    again = module._fit_run(runs[0], data.signals[0], ids, 0.0, 0)
+    other = module._fit_run(runs[1], data.signals[1], ids, 0.0, 1)
+    assert len(fit.design_digest) == 64
+    assert fit.design_digest == again.design_digest != other.design_digest
     assert fit.betas.shape == (len(data.events[0]), data.n_features)
     assert {d["run_index"] for d in fit.diagnostics} == {0}
 

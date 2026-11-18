@@ -680,8 +680,8 @@ def test_task_delta_r2_rejects_full_result_for_changed_data(delta_r2_problem):
         task_delta_r2(changed_data, model, full_result)
 
 
-def test_task_delta_r2_requires_fingerprintable_provenance(delta_r2_problem):
-    """Verify task delta R-squared requires fingerprintable provenance."""
+def test_task_delta_r2_succeeds_with_anonymous_in_memory_data(delta_r2_problem):
+    """Verify task delta R-squared succeeds with anonymous in-memory data."""
     data, model, _ = delta_r2_problem
     anonymous = from_arrays(
         data.signals,
@@ -690,9 +690,8 @@ def test_task_delta_r2_requires_fingerprintable_provenance(delta_r2_problem):
         confounds=data.confounds,
     )
     anonymous_result = fit(anonymous, model)
-
-    with pytest.raises(ValueError, match="requires fingerprintable"):
-        task_delta_r2(anonymous, model, anonymous_result)
+    result = task_delta_r2(anonymous, model, anonymous_result)
+    assert result.delta_r2 is not None
 
 
 def test_task_delta_r2_records_parent_model_and_diagnostics(delta_r2_problem):
@@ -705,7 +704,10 @@ def test_task_delta_r2_records_parent_model_and_diagnostics(delta_r2_problem):
     assert set(activity) >= SHARED_DELTA_ACTIVITY_KEYS
     assert activity["undefined_features"] == 0
     assert activity["name"] == "task_delta_r2"
-    assert activity["parent_analysis_id"] == full_result.provenance.analysis_fingerprint
+    assert (
+        activity["parent_analysis_fingerprint"]
+        == full_result.provenance.analysis_fingerprint
+    )
     assert activity["definition"] == "full_r2 - nuisance_r2"
     assert activity["clip_below_zero"] is True
     assert activity["diagnostic_noise_model"] == "ols"
@@ -760,7 +762,7 @@ def test_plain_string_hrf_designs_use_peak_kernels(single_run_problem, hrf_name)
     from tests.oracles import oracle_event_scales, peak_kernel
 
     signals, events, _, model = single_run_problem
-    model = replace(model, hrf_model=hrf_name)
+    model = model.replace(hrf_model=hrf_name)
     data = from_arrays(signals, events, frame_times=np.arange(30) * 2.0)
     design = fit(data, model).design_matrices[0]
     assert list(design.columns) == ["face", "house", "constant"]
@@ -807,7 +809,7 @@ def test_plain_string_hrf_fit_records_peak_normalization(single_run_problem, hrf
 
     signals, events, _, model = single_run_problem
     data = from_arrays(signals, events, frame_times=np.arange(30) * 2.0)
-    result = fit(data, replace(model, hrf_model=hrf_name))
+    result = fit(data, model.replace(hrf_model=hrf_name))
     activity = result.provenance.to_dict()["activities"][-1]
     assert activity["model"]["hrf_normalization"] == "peak_one_event_response"
 
@@ -821,7 +823,7 @@ def test_nilearn_basis_fit_records_nilearn_sum_normalization(
 
     signals, events, _, model = single_run_problem
     data = from_arrays(signals, events, frame_times=np.arange(30) * 2.0)
-    result = fit(data, replace(model, hrf_model=hrf_name, contrasts={"face": "face"}))
+    result = fit(data, model.replace(hrf_model=hrf_name, contrasts={"face": "face"}))
     activity = result.provenance.to_dict()["activities"][-1]
     assert activity["model"]["hrf_normalization"] == "nilearn_sum_one"
 
@@ -834,7 +836,7 @@ def test_plain_fit_prints_nothing(single_run_problem, hrf_name, capsys):
     signals, events, _, model = single_run_problem
     data = from_arrays(signals, events, frame_times=np.arange(30) * 2.0)
     capsys.readouterr()
-    fit(data, replace(model, hrf_model=hrf_name))
+    fit(data, model.replace(hrf_model=hrf_name))
     assert capsys.readouterr().out == ""
 
 
@@ -850,7 +852,7 @@ def test_fir_and_user_kernels_record_no_normalization(single_run_problem, hrf_mo
     from boldtailor.model import model_identity
 
     _, _, _, model = single_run_problem
-    identity = model_identity(replace(model, hrf_model=hrf_model))
+    identity = model_identity(model.replace(hrf_model=hrf_model))
     assert identity.activity.get("hrf_normalization") is None
 
 

@@ -123,7 +123,6 @@ The latter records excluded-event counts, onset cutoffs, design ranks, and
 residual degrees of freedom. Additional members are `hrf_indices`,
 `hrf_selection`, and `selection_provenance`. Designs are returned as copies. `materialize_group_designs()` returns all
 fitted designs as a mapping from `(run, hrf_id)` to independent DataFrames.
-`group_design()` remains a compatibility alias that also reconstructs designs.
 Undefined HRF assignments produce NaN contrast/R² values.
 
 `TaskDeltaR2Result` provides `full_r2`, `nuisance_r2`, `raw_delta_r2`,
@@ -166,9 +165,7 @@ These return the same result types as their event-based counterparts. Neither
 function adds regressors or transforms the design. The R² comparison requires
 a complete task/nuisance/intercept partition and complete source metadata. It
 reads the contrasts, noise model, and model metadata from `full_result`'s
-provenance, so `full_result` must come from `fit_prepared`. Passing
-`contrasts=`, `noise_model=`, or `model_metadata=` again is deprecated (a
-`DeprecationWarning`), and supplied values must match the stored model.
+provenance, so `full_result` must come from `fit_prepared`.
 
 ## Single-trial fits
 
@@ -183,8 +180,7 @@ fit_selected_hrfs(data, *, hrf_selection, ridge_alpha=0.0, run_labels=None,
 
 `fit_single_trials` accepts `"spm"` or an `HrfCandidate` as `hrf_model`, its
 fixed HRF. `fit_selected_hrfs` takes an `HrfSelectionResult` as
-`hrf_selection`, the same keyword `fit()` uses. The earlier keywords `hrf=` and
-`selection=` still work for one release with a `DeprecationWarning`. The ridge
+`hrf_selection`, the same keyword `fit()` uses. The ridge
 penalty must be finite and nonnegative. All supplied confounds and a run intercept are included.
 
 Both fitting functions return `SingleTrialResult`, which exposes:
@@ -205,8 +201,7 @@ one fitted design on request (`KeyError` for an unfitted pair). The selected
 container also exposes `design.hrf_indices`, `design.design_fingerprint`, and
 `design.selection_provenance`. `result.materialize_designs()` returns all fitted
 designs as owned read-only arrays keyed by `(run, hrf_id)`; shared designs use
-HRF ID 0. This explicitly allocates memory for every design. `design.matrix()`
-remains a compatibility alias for `design.rebuild_matrix()`.
+HRF ID 0. This explicitly allocates memory for every design.
 Matrices include trial columns followed by nuisance columns; a selected design's
 `rebuild_matrix()` returns an unlabelled read-only NumPy array rather than a DataFrame. See the
 [result migration guide](result-migration.md) for the previous access paths.
@@ -548,7 +543,6 @@ evaluate_hrf_split(data, *, library=None, train_runs, test_runs,
                    method="cv", reml_options=None)
 ```
 
-`select_hrf` is a deprecated alias of `select_hrfs` for one release.
 `candidate_batch_size` bounds memory in both functions and never changes the
 result.
 
@@ -775,18 +769,20 @@ augmentations. Provenance gains a `denoising_augmentation` activity.
 From `boldtailor.denoising_results`:
 
 - `DenoisingResult` holds:
-  - the choice: `n_components` (after the gate), `pcstop_count` (pcstop's
-    choice), `counts`, `pool_r2_threshold` (the setting), `pcstop`
-  - `significance_gate` (`SignificanceGate`)
-  - the threshold: `noise_pool_threshold` and `noise_pool_mixture`
+  - the settings: `counts`, `pool_r2_threshold`, `pcstop`
+  - `significance_gate` (`SignificanceGate`), which owns the choice; the
+    properties `n_components` (after the gate) and `pcstop_count` (pcstop's
+    choice) read it
+  - `pool_masks` (`PoolMasks` with `pool`, `scoring`, `threshold`, `mixture`,
+    `fallback`, `pool_size`, `scoring_size`); the properties `noise_pool`,
+    `scoring_mask`, `noise_pool_threshold`, `noise_pool_mixture`
     (`MixtureThreshold` with `threshold`, `means`, `sds`, `weights`, `tail`,
     `n_values`, `n_fitted`, `converged`, `n_iter`, `to_dict()`; `None` for a
-    fixed threshold)
-  - the full-data statistic and masks: `onoff_r2`, `noise_pool`,
-    `scoring_mask`, `scoring_fallback`, and `scored`
+    fixed threshold) and `scoring_fallback` read it
+  - the full-data statistic `onoff_r2` and the `scored` mask
   - `initial_selection` (`HrfSelectionResult`, the frozen HRFs)
   - `run_components`, one `(scans, n_components)` array per run
-  - `components` (`PcaDiagnostics`)
+  - `pca_diagnostics` (`PcaDiagnostics`: ranks and singular values per run)
   - `folds` (`DenoisingFold` per held-out run)
   - `run_labels`, `feature_signature`, `source_identity`, and `provenance`
   - the properties `candidate_scores` (`count`, `eligible`, `perf`, `curve`,
@@ -826,19 +822,19 @@ From `boldtailor.provenance`:
   execution ID, and available source/analysis fingerprints.
 - All three types support `to_dict()` and `from_dict()`;
   `ProvenanceRecord.canonical_json()` serializes a record deterministically.
-- `ProvenanceRecord.metadata_fingerprint` is the SHA-256 of the run sources
+- `ProvenanceRecord.data_fingerprint` is the SHA-256 of the run sources
   when every source has a complete identity, else `None`;
   `ProvenanceRecord.analysis_fingerprint` is the stored analysis fingerprint,
   or `None`. `SCHEMA_ID` (`"boldtailor.provenance/1"`) is the default `schema`.
-- `analysis_fingerprint(metadata_fingerprint, model)` returns the SHA-256 of
+- `analysis_fingerprint(data_fingerprint, model)` returns the SHA-256 of
   the source fingerprint together with the model settings, or `None` when
-  `metadata_fingerprint` is `None`.
+  `data_fingerprint` is `None`.
 - `identity_activity(record)` returns the record's last activity without its
   environment-only `software` key, for embedding in other identities.
 - `extend_provenance(record, *, execution_id, activity, events, warnings,
-  analysis_id)` returns a copy with the new execution ID, `activity` appended,
+  analysis_fingerprint)` returns a copy with the new execution ID, `activity` appended,
   `events` replacing the event history, `warnings` appended, and
-  `analysis_fingerprint` set to `analysis_id`.
+  `analysis_fingerprint` set to `analysis_fingerprint`.
 - `validate_relative_path(text, *, name="path")` returns `text` if it is a
   non-empty dataset-relative POSIX path of `[A-Za-z0-9+_.-]` components (no
   leading `/`, empty, `.`, or `..` components); otherwise it raises
@@ -916,8 +912,8 @@ and [developer guide](development.md) for event names and identity rules.
 
 | Function | Use |
 | --- | --- |
-| `bind_context(*, execution_id=<inherit>, data_id=<inherit>, analysis_id=<inherit>, run_index=<inherit>, inherit=True)` | Omitted fields inherit; explicit `None` clears a field for the scope; `inherit=False` starts from an empty context |
-| `emit_event(event, *, stage, level=logging.INFO, error=None, execution_id=<inherit>, data_id=<inherit>, analysis_id=<inherit>, run_index=<inherit>)` | Omitted identity fields inherit; explicit `None` clears a field for this event only. Log one compact sorted-key JSON record (`timestamp`, `sequence`, `level`, `event`, `stage`, bound and explicit identity fields, and `error_code` when `error` is given) and return it as a read-only mapping |
+| `bind_context(*, execution_id=<inherit>, data_fingerprint=<inherit>, analysis_fingerprint=<inherit>, run_index=<inherit>, inherit=True)` | Omitted fields inherit; explicit `None` clears a field for the scope; `inherit=False` starts from an empty context |
+| `emit_event(event, *, stage, level=logging.INFO, error=None, execution_id=<inherit>, data_fingerprint=<inherit>, analysis_fingerprint=<inherit>, run_index=<inherit>)` | Omitted identity fields inherit; explicit `None` clears a field for this event only. Log one compact sorted-key JSON record (`timestamp`, `sequence`, `level`, `event`, `stage`, bound and explicit identity fields, and `error_code` when `error` is given) and return it as a read-only mapping |
 | `append_event_history(history, event)` | Return `history` plus the event's standard fields (those listed for `emit_event`), keeping the last 8 entries |
 
 ## Imaging, diagnostics, and parallel helpers

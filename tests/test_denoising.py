@@ -14,11 +14,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from boldtailor._denoising_cv import select_component_count
-from boldtailor._denoising_pool import analysis_components, onoff_r2, pool_masks
 from boldtailor._mixture_threshold import mixture_threshold
 from boldtailor.data import AnalysisData, from_arrays
-from boldtailor.denoising import select_denoising, with_denoising
+from boldtailor.denoising import (
+    analysis_components,
+    onoff_r2,
+    pool_masks,
+    select_component_count,
+    select_denoising,
+    with_denoising,
+)
 from boldtailor.denoising_results import DenoisingResult
 from boldtailor.fit import fit, task_delta_r2
 from boldtailor.hrf_library import default_hrf_library
@@ -271,7 +276,7 @@ def test_run_components_span_the_independent_oracle_pcs(fixture, result):
 
 def test_final_pca_diagnostics_report_rank_and_singular_values(fixture, result):
     """Verify final PCA diagnostics report rank and singular values."""
-    diagnostics = result.components
+    diagnostics = result.pca_diagnostics
     assert diagnostics.run_labels == result.run_labels
     assert diagnostics.pool_size == int(result.noise_pool.sum())
     for run in range(fixture.data.n_runs):
@@ -480,7 +485,7 @@ def test_result_arrays_are_read_only_and_tables_are_copies(result):
     arrays = [result.noise_pool, result.scoring_mask, result.onoff_r2, result.scored]
     arrays += [result.selection_cv_r2, result.initial_hrf_indices]
     arrays += [result.perf, result.curve]
-    arrays += list(result.run_components) + list(result.components.singular_values)
+    arrays += list(result.run_components) + list(result.pca_diagnostics.singular_values)
     fold = result.folds[0]
     arrays += [fold.zero_target, fold.target_energy]
     for array in arrays:
@@ -513,8 +518,9 @@ def test_result_rejects_inconsistent_components(result):
 
     with pytest.raises(ValueError, match="run_components"):
         replace(result, run_components=result.run_components[:2])
+    gate = replace(result.significance_gate, n_components=result.n_components + 1)
     with pytest.raises(ValueError, match="n_components"):
-        replace(result, n_components=result.n_components + 1)
+        replace(result, significance_gate=gate)
     with pytest.raises(ValueError, match="rows"):
         replace(result, run_components=tuple(c[:-1] for c in result.run_components))
 
@@ -857,7 +863,7 @@ def test_distinct_augmentations_of_sourced_data_have_distinct_analysis_ids(
         confounds=list(typed.confounds),
         sources=complete_sources(typed.n_runs),
     )
-    assert data.provenance.metadata_fingerprint is not None
+    assert data.provenance.data_fingerprint is not None
     # Different pool thresholds give different pools and components.
     first = run_selection(fixture, data, counts=(0, 1))
     second = run_selection(fixture, data, counts=(0, 1), pool_r2_threshold=0.01)
@@ -883,20 +889,31 @@ def test_denoising_assembly_accepts_finished_provenance(fixture, result):
     from boldtailor.data import run_labels_for
 
     data = fixture.data
-    grid = (COUNTS, "auto", 1.05, (True, 0.05, 0.05, "ar1"))
     settings = denoising._settings(
-        data, fixture.task_model, fixture.library, grid, None
+        data,
+        fixture.task_model,
+        fixture.library,
+        counts=COUNTS,
+        threshold="auto",
+        pcstop=1.05,
+        gate=denoising._GateSettings(
+            enabled=True, alpha=0.05, binomial_alpha=0.05, noise_model="ar1"
+        ),
+        signature=None,
     )
     labels = run_labels_for(data, None)
     pool = denoising._pool(data, labels, settings)
     selected = denoising._count_selection(data, labels, settings, pool)
-    prefixes = tuple(c.prefix(selected[1].n_components) for c in pool[3])
+    count, gate = selected
+    prefixes = tuple(c.prefix(gate.n_components) for c in pool.components)
     before = result.provenance.to_dict()
     actual = denoising._assemble(
-        (data, labels, settings),
+        labels,
+        settings,
         pool,
         selected,
         prefixes=prefixes,
+        identities=denoising.run_identities(data),  # hashed once by the caller
         provenance=result.provenance,
     )
     assert actual.provenance.to_dict() == before
@@ -907,3 +924,133 @@ def test_denoising_assembly_accepts_finished_provenance(fixture, result):
     ):
         np.testing.assert_allclose(actual_pc, expected_pc)
     assert result.provenance.to_dict() == before
+
+
+# ---- identity hashing ---------------------------------------------------------
+
+
+def test_array_digest_hashes_shape_and_little_endian_float64_values():
+    """The digest is sha256 of the JSON shape then float64 bytes, whatever the
+    input's dtype, layout or writeability.
+    """
+    from boldtailor.denoising import array_digest
+
+    values = np.arange(24, dtype=np.float32).reshape(4, 6)[:, ::2]
+    frozen = np.array(values, dtype=float)
+    frozen.setflags(write=False)
+    expected = sha256(b"[4, 3]" + np.ascontiguousarray(values, "<f8").tobytes())
+    assert array_digest(values) == array_digest(frozen) == expected.hexdigest()
+    assert array_digest(np.zeros((0, 3))) == sha256(b"[0, 3]").hexdigest()
+
+
+def test_selection_hashes_each_run_once(fixture, monkeypatch):
+    """One denoising selection computes the run identities a single time; the
+    result, its provenance and the confound records all reuse them.
+    """
+    from boldtailor import denoising
+
+    calls = []
+    original = denoising.run_identities
+
+    def counted(data):
+        calls.append(data)
+        return original(data)
+
+    monkeypatch.setattr(denoising, "run_identities", counted)
+    selected = run_selection(fixture)
+    assert len(calls) == 1
+    assert selected.source_identity == original(fixture.data)
+    activity = selected.provenance.activity_records()[-1]
+    assert activity["data_identity"] == [i.to_dict() for i in selected.source_identity]
+    assert [c["fingerprint"] for c in activity["baseline_confounds"]] == [
+        i.confounds for i in selected.source_identity
+    ]
+
+
+def test_selection_settings_and_pool_stage_are_named_records(fixture):
+    """Settings and the pool stage expose their parts by name; the count stage is a pair."""
+    from boldtailor import denoising
+    from boldtailor.data import run_labels_for
+
+    gate = denoising._GateSettings(
+        enabled=True, alpha=0.01, binomial_alpha=0.2, noise_model="ols"
+    )
+    settings = denoising._settings(
+        fixture.data,
+        fixture.task_model,
+        fixture.library,
+        counts=COUNTS,
+        threshold="auto",
+        pcstop=1.05,
+        gate=gate,
+        signature=None,
+    )
+    assert settings.gate == gate
+    assert not isinstance(settings.gate, tuple)
+    labels = run_labels_for(fixture.data, None)
+    pool = denoising._pool(fixture.data, labels, settings)
+    assert pool.masks.pool_size == pool.components[0].pool_size
+    assert pool.selection.hrf_indices.shape == pool.statistic.shape
+    count, gate = denoising._count_selection(fixture.data, labels, settings, pool)
+    assert gate.noise_model == "ols" and gate.alpha == 0.01
+    assert gate.pcstop_count == count.n_components
+
+
+@pytest.mark.parametrize(
+    "bad,match",
+    [
+        (dict(enabled=1), "significance_gate"),
+        (dict(alpha=1.5), "gate_alpha"),
+        (dict(binomial_alpha=0.0), "gate_binomial_alpha"),
+        (dict(noise_model="arma"), "gate_noise_model"),
+    ],
+)
+def test_gate_settings_are_validated_when_selection_settings_are_built(
+    fixture, bad, match
+):
+    """Invalid gate fields are rejected by name before any fitting."""
+    from boldtailor import denoising
+
+    values = dict(enabled=True, alpha=0.05, binomial_alpha=0.05, noise_model="ar1")
+    with pytest.raises(ValueError, match=match):
+        denoising._settings(
+            fixture.data,
+            fixture.task_model,
+            fixture.library,
+            counts=COUNTS,
+            threshold="auto",
+            pcstop=1.05,
+            gate=denoising._GateSettings(**{**values, **bad}),
+            signature=None,
+        )
+
+
+def test_result_stores_each_fact_once(result):
+    """Counts come from the gate and masks from one PoolMasks; nothing is duplicated."""
+    from dataclasses import fields
+
+    from boldtailor.denoising_results import DenoisingResult, PoolMasks
+
+    names = {f.name for f in fields(DenoisingResult)}
+    duplicated = {
+        "n_components",
+        "pcstop_count",
+        "noise_pool",
+        "scoring_mask",
+        "noise_pool_threshold",
+        "noise_pool_mixture",
+        "scoring_fallback",
+        "components",
+    }
+    assert not names & duplicated
+    assert {"significance_gate", "pool_masks", "pca_diagnostics"} <= names
+    gate, masks = result.significance_gate, result.pool_masks
+    assert isinstance(masks, PoolMasks)
+    assert result.n_components == gate.n_components
+    assert result.pcstop_count == gate.pcstop_count
+    assert result.noise_pool is masks.pool and result.scoring_mask is masks.scoring
+    assert result.noise_pool_threshold == masks.threshold
+    assert result.noise_pool_mixture is masks.mixture
+    assert result.scoring_fallback is masks.fallback
+    assert result.pca_diagnostics.pool_size == masks.pool_size
+    assert not hasattr(result, "components")

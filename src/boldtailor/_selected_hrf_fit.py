@@ -7,30 +7,32 @@ import json
 
 import numpy as np
 
-from boldtailor._hrf_cv import prepare_runs
-from boldtailor._hrf_assignment import validate_selection
-from boldtailor._hrf_design import HRF_NORMALIZATION, OVERSAMPLING
-from boldtailor._single_trial_design import (
-    _validate_events,
-    check_trial_ids,
-    trial_table,
-)
-from boldtailor._single_trial_fit import fit_trial_run, r_squared
+from boldtailor._run_design import prepare_runs
+from boldtailor.hrf_results import validate_selection
+from boldtailor._hrf_design import HRF_NORMALIZATION
+from boldtailor._constants import OVERSAMPLING
+from boldtailor._single_trial_design import check_trial_ids, trial_table
+from boldtailor._design_inputs import validate_events
+from boldtailor._single_trial_fit import fit_trial_run
 from boldtailor._fractional_ridge import (
     regularization,
     fit_fraction_run,
     fraction_metadata,
 )
-from boldtailor.single_trial_results import SingleTrialResult, SelectedTrialDesign
+from boldtailor.single_trial_results import (
+    SelectedTrialDesign,
+    SingleTrialResult,
+    assemble_trial_result,
+)
 from boldtailor.data import AnalysisData, run_labels_for
 from boldtailor.hrf_results import HrfSelectionResult
-from boldtailor.provenance import analysis_fingerprint, identity_activity
-from boldtailor._fit_lifecycle import build_fit_provenance, fit_operation
+from boldtailor.provenance import identity_activity
+from boldtailor._fit_lifecycle import finish_fit, fit_operation
 
 
 def _tables(data, labels):
     for events, times, label in zip(data.events, data.frame_times, labels, strict=True):
-        _validate_events(events, times, label)
+        validate_events(events, times, label)
     trials = trial_table(data.events, labels)
     for run, confounds in enumerate(data.confounds):
         check_trial_ids(trials.trial_id[trials.run_index == run], confounds)
@@ -51,7 +53,7 @@ def _fit_group(run, x, y, alpha, fractions):
     return fit_fraction_run(x, run.nuisance, y, fractions=fractions)
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)
 class GroupRunFit:
     """One run's fits over every HRF group, assembled in feature order."""
 
@@ -60,10 +62,13 @@ class GroupRunFit:
     nuisance_sse: np.ndarray
     total_ss: np.ndarray
     diagnostics: list[dict]
-    alphas: np.ndarray
+    ridge_alphas: np.ndarray
+    design_digest: str
 
 
-def _fit_run(run, y, ids, alpha, run_index, digest, fractions=None) -> GroupRunFit:
+def _fit_run(run, y, ids, alpha, run_index, fractions=None) -> GroupRunFit:
+    """Fit every HRF group of one run; digest its designs in HRF-ascending order."""
+    digest = sha256()
     n_features = y.shape[1]
     betas = np.full((len(run.events), n_features), np.nan)
     full, null, total = (np.zeros(n_features) for _ in range(3))
@@ -75,7 +80,7 @@ def _fit_run(run, y, ids, alpha, run_index, digest, fractions=None) -> GroupRunF
         part = None if fractions is None else fractions[features]
         fit = _fit_group(run, x, y[:, features], alpha, part)
         if fractions is not None:
-            alphas[features] = fit.diagnostics["ridge_alphas"]
+            alphas[features] = fit.ridge_alphas
         betas[:, features] = fit.betas
         full[features] = fit.full_sse
         null[features] = fit.nuisance_sse
@@ -95,21 +100,29 @@ def _fit_run(run, y, ids, alpha, run_index, digest, fractions=None) -> GroupRunF
         nuisance_sse=null,
         total_ss=total,
         diagnostics=diagnostics,
-        alphas=alphas,
+        ridge_alphas=alphas,
+        design_digest=digest.hexdigest(),
     )
 
 
-def _fit_activity(data, selection, labels, alpha, assignment, digest, fractions=None):
-    """Finish the design digest (fed run-major, HRF-ascending) and describe the fit."""
-    for times, confounds, label in zip(
-        data.frame_times, data.confounds, labels, strict=True
+def _design_fingerprint(data, labels, fits):
+    """Combine the runs' design digests with their sampling times and nuisance names."""
+    digest = sha256()
+    for fit, times, confounds, label in zip(
+        fits, data.frame_times, data.confounds, labels, strict=True
     ):
+        digest.update(fit.design_digest.encode())
         digest.update(np.asarray(times, dtype="<f8").tobytes())
         digest.update(json.dumps([label, list(confounds)]).encode())
+    return digest.hexdigest()
+
+
+def _fit_activity(data, selection, labels, alpha, assignment, fits, fractions=None):
+    """Describe the fit and identify its designs."""
     activity = dict(
         name="selected_hrf_single_trial",
         library_fingerprint=selection.library.fingerprint,
-        design_fingerprint=digest.hexdigest(),
+        design_fingerprint=_design_fingerprint(data, labels, fits),
         hrf_assignment_fingerprint=assignment,
         feature_signature=selection.feature_signature,
         run_labels=list(labels),
@@ -163,43 +176,26 @@ def fit_selected_hrf_trials(
         labels = run_labels_for(data, run_labels)
         trials = _tables(data, labels)
         runs = prepare_runs(data, selection.library)
-        digest = sha256()
         fits = [
-            _fit_run(run, y, selection.hrf_indices, alpha, r, digest, fractions)
+            _fit_run(run, y, selection.hrf_indices, alpha, r, fractions)
             for r, (run, y) in enumerate(zip(runs, data.signals, strict=True))
         ]
         activity = _fit_activity(
-            data, selection, labels, alpha, assignment, digest, fractions
+            data, selection, labels, alpha, assignment, fits, fractions
         )
-        operation.analysis_id = analysis_fingerprint(
-            data.provenance.metadata_fingerprint, activity
-        )
-        provenance = build_fit_provenance(operation, activity)
+        provenance = finish_fit(operation, activity)
         design = SelectedTrialDesign(
             hrf_indices=selection.hrf_indices,
             design_fingerprint=activity["design_fingerprint"],
             selection_provenance=selection.provenance,
             _rebuild=_rebuilder(runs, selection.hrf_indices),
         )
-        return _result(fits, trials, design, alpha, fractions, provenance)
-
-
-def _result(fits, trials, design, alpha, fractions, provenance):
-    total = sum(f.total_ss for f in fits)
-    full = r_squared(sum(f.full_sse for f in fits), total)
-    null = r_squared(sum(f.nuisance_sse for f in fits), total)
-    return SingleTrialResult(
-        run_betas=tuple(f.betas for f in fits),
-        _trial_table=trials,
-        design=design,
-        run_full_r2=tuple(r_squared(f.full_sse, f.total_ss) for f in fits),
-        run_nuisance_r2=tuple(r_squared(f.nuisance_sse, f.total_ss) for f in fits),
-        full_r2=full,
-        nuisance_r2=null,
-        delta_r2=full - null,
-        _diagnostics=tuple(d for f in fits for d in f.diagnostics),
-        ridge_alpha=alpha,
-        provenance=provenance,
-        ridge_fraction=fractions,
-        run_ridge_alphas=(None if fractions is None else tuple(f.alphas for f in fits)),
-    )
+        return assemble_trial_result(
+            fits,
+            trial_table=trials,
+            design=design,
+            ridge_alpha=alpha,
+            ridge_fraction=fractions,
+            diagnostics=[d for f in fits for d in f.diagnostics],
+            provenance=provenance,
+        )

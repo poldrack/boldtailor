@@ -16,6 +16,7 @@ from boldtailor.reliability import curve_correlations
 from boldtailor.workflow import (
     analysis,
     beta_series,
+    hrf_maps,
     inputs,
     outputs,
     plots,
@@ -23,8 +24,11 @@ from boldtailor.workflow import (
     summaries,
     surfaces,
 )
-from boldtailor.workflow.files import odd_even_parity
+from boldtailor.workflow.export_cifti import figure_name
+from boldtailor.workflow.figures import tuning_figure
+from boldtailor.workflow.files import min_runs_per_half, odd_even_parity
 from boldtailor.workflow.settings import STAGES, WorkflowSettings
+from boldtailor.workflow.tables import hrf_boundary_table, tuning_table
 
 log = logging.getLogger("boldtailor.workflow")
 SHORT_PARITY = "fewer than two odd or two even runs"
@@ -69,7 +73,7 @@ class _Session:
         return stage in self.settings.stages
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)
 class _Analysis:
     """Completed stage outputs, assembled once for reporting and publication."""
 
@@ -197,7 +201,7 @@ def _check_ridge_cv(settings, runs, task_model):
     cv = settings.ridge_mode in ("cv", "fractional_cv")
     if "betas" not in settings.stages or not cv:
         return
-    minimum = 2 if settings.hrf_method == "reml" else 3
+    minimum = min_runs_per_half(settings.hrf_method, ridge_cv=True)
     if not _splits_possible(runs, minimum):
         message = (
             RIDGE_CV_PARITY if minimum == 3 else RIDGE_CV_PARITY.replace("three", "two")
@@ -208,7 +212,7 @@ def _check_ridge_cv(settings, runs, task_model):
 
 
 def _reliability_runs(session):
-    minimum = 1 if session.settings.hrf_method == "reml" else 2
+    minimum = min_runs_per_half(session.settings.hrf_method)
     return session.enabled("reliability") and _splits_possible(session.runs, minimum)
 
 
@@ -260,7 +264,7 @@ def _add_glm_figures(session, glms, figures):
     """Insert GLM figures into figures and return the comparison table."""
     figures["Design"] = plots.design_figure(
         session.runs[0].frame_times,
-        glms["CanonicalGLM"]["designs"][0, 0],
+        glms["CanonicalGLM"].designs[0, 0],
         session.task_model.regressor_names,
     )
     summary, figures["GLMComparison"] = plots.glm_comparison(glms)
@@ -271,7 +275,7 @@ def _add_reliability_figures(session, *, selections, figures):
     """Insert reliability figures into figures and return the summary tables."""
     if not selections:
         raise ValueError("reliability requires split HRF selections")
-    maps = analysis.selection_maps(selections, len(session.brain))
+    maps = hrf_maps.selection_maps(selections, len(session.brain))
     odd, even = maps["odd"][0], maps["even"][0]
     reliability, figures["HRFReliability"] = plots.parameter_agreement(
         session.library, odd, even
@@ -298,8 +302,8 @@ def _fit_betas(session, *, selections):
 
 def _add_tuning_figures(beta_models, figures):
     """Insert tuning figures into figures and return the tuning table."""
-    tuning = outputs.tuning_table(beta_models)
-    figures["RidgeTuning"] = outputs.tuning_figure(beta_models)
+    tuning = tuning_table(beta_models)
+    figures["RidgeTuning"] = tuning_figure(beta_models)
     if "selected_grayordinates" in tuning:
         figures["FractionSelection"] = plots.fraction_selection_figure(tuning)
     return tuning
@@ -308,9 +312,7 @@ def _add_tuning_figures(beta_models, figures):
 def _summarize_betas(*, beta_models):
     if not beta_models:
         raise ValueError("summaries require fitted beta models")
-    return {
-        name: one_sample_t(model.fit["betas"]) for name, model in beta_models.items()
-    }
+    return {name: one_sample_t(model.fit.betas) for name, model in beta_models.items()}
 
 
 def _add_summary_figures(session, beta_models, activation, figures):
@@ -433,13 +435,11 @@ def _render(session, results, figures, artifacts):
         task_model=session.task_model,
         library=session.library,
         glm_summary=results.glm_summary,
-        hrf_summary=outputs.hrf_boundary_table(results.selections),
+        hrf_summary=hrf_boundary_table(results.selections),
         reml_diagnostics=summaries.reml_diagnostics(results.selections),
         reliability=results.reliability,
         tuning=results.tuning,
-        figures={
-            name: payloads[outputs.figure_name(settings, name)] for name in figures
-        },
+        figures={name: payloads[figure_name(settings, name)] for name in figures},
         skipped=results.skipped,
         notes=session.notes,
         manifest=_manifest([a.path for a in artifacts], settings.stem),

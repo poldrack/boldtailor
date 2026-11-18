@@ -14,6 +14,7 @@ from boldtailor.task_detection import detect_task_model
 from boldtailor.workflow.files import (
     discover_runs,
     load_runs,
+    min_runs_per_half,
     odd_even_parity,
     run_sources,
 )
@@ -34,7 +35,7 @@ def selection_task_model(task_model, include_rt=True):
     )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class WorkflowRun:
     inputs: object
     image: object
@@ -166,7 +167,7 @@ def load_session(settings, *, hrf_only=False):
     runs = [_trim(run, task_model, automatic) for run in raw_runs]
     if len({tuple(r.confounds.columns) for r in runs}) != 1:
         raise InputError("Retained confound names must match across runs")
-    minimum = 1 if settings.hrf_method == "reml" else 2
+    minimum = min_runs_per_half(settings.hrf_method)
     if len(runs) < minimum:
         raise InputError("HRF selection needs at least two runs")
     if not hrf_only and any(
@@ -190,12 +191,10 @@ def block_signals(runs, indices):
     ]
 
 
-def _trimmed_sources(run, root, indices):
+def trimmed_sources(run, root, indices):
     sources = run_sources(run, Path(root), np.asarray(indices))
-    return replace(
-        sources,
-        signal=replace(
-            sources.signal,
+    return sources.replace(
+        signal=sources.signal.replace(
             annotations={
                 **sources.signal.annotations,
                 "retained_frame_indices": run.retained_frames.tolist(),
@@ -211,7 +210,7 @@ def load_block(runs, root, indices, task_model):
         [r.events for r in runs],
         frame_times=[r.frame_times for r in runs],
         confounds=[r.confounds for r in runs],
-        sources=[_trimmed_sources(r, root, indices) for r in runs],
+        sources=[trimmed_sources(r, root, indices) for r in runs],
         provenance_metadata={
             "event_encoding": "raw_trials_with_task_model",
             "task_model": task_model.to_dict(),

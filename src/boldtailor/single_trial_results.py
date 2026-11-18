@@ -8,16 +8,17 @@ import numpy as np
 import pandas as pd
 
 from boldtailor._arrays import (
-    copy_array_tuple_fields_in_place,
     copy_array_fields_in_place,
+    copy_array_tuple_fields_in_place,
+    owned_table,
     readonly_array,
     set_fields_in_place,
 )
-from boldtailor.data import _owned_table
+from boldtailor._single_trial_fit import r_squared
 from boldtailor.provenance import ProvenanceRecord
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)
 class SharedTrialDesign:
     _matrices: tuple[pd.DataFrame, ...]
 
@@ -31,7 +32,7 @@ class SharedTrialDesign:
         return tuple(d.copy(deep=True) for d in self._matrices)
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)
 class SelectedTrialDesign:
     """Selected HRF IDs; each fitted (run, HRF) design is rebuilt on request."""
 
@@ -47,12 +48,8 @@ class SelectedTrialDesign:
         """Trial columns then nuisance columns; KeyError for unfitted pairs."""
         return readonly_array(self._rebuild(run, hrf_id))
 
-    def matrix(self, run: int, hrf_id: int) -> np.ndarray:
-        """Compatibility alias for rebuild_matrix; performs reconstruction."""
-        return self.rebuild_matrix(run, hrf_id)
 
-
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)
 class SingleTrialResult:
     run_betas: tuple[np.ndarray, ...]
     _trial_table: pd.DataFrame
@@ -96,14 +93,51 @@ class SingleTrialResult:
         copy_array_fields_in_place(self, ("full_r2", "nuisance_r2", "delta_r2"))
         set_fields_in_place(
             self,
-            _trial_table=_owned_table(self._trial_table),
+            _trial_table=owned_table(self._trial_table),
             _diagnostics=deepcopy(self._diagnostics),
         )
 
     @property
     def trial_table(self):
-        return _owned_table(self._trial_table)
+        return owned_table(self._trial_table)
 
     @property
     def diagnostics(self):
         return deepcopy(self._diagnostics)
+
+
+def assemble_trial_result(
+    fits,
+    *,
+    trial_table,
+    design,
+    ridge_alpha,
+    ridge_fraction,
+    diagnostics,
+    provenance,
+) -> SingleTrialResult:
+    """Pool per-run fits; R² across runs uses summed sums of squares.
+
+    Each fit supplies ``betas``, ``full_sse``, ``nuisance_sse``, ``total_ss``
+    and, for fractional ridge, the implied ``ridge_alphas``.
+    """
+    total = sum(f.total_ss for f in fits)
+    full = r_squared(sum(f.full_sse for f in fits), total)
+    nuisance = r_squared(sum(f.nuisance_sse for f in fits), total)
+    return SingleTrialResult(
+        run_betas=tuple(f.betas for f in fits),
+        _trial_table=trial_table,
+        design=design,
+        run_full_r2=tuple(r_squared(f.full_sse, f.total_ss) for f in fits),
+        run_nuisance_r2=tuple(r_squared(f.nuisance_sse, f.total_ss) for f in fits),
+        full_r2=full,
+        nuisance_r2=nuisance,
+        delta_r2=full - nuisance,
+        _diagnostics=tuple(diagnostics),
+        ridge_alpha=ridge_alpha,
+        provenance=provenance,
+        ridge_fraction=ridge_fraction,
+        run_ridge_alphas=(
+            None if ridge_fraction is None else tuple(f.ridge_alphas for f in fits)
+        ),
+    )

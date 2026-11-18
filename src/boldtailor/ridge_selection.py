@@ -5,9 +5,10 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 
-from boldtailor._hrf_design import TIE_TOLERANCE
+from boldtailor._constants import TIE_TOLERANCE
+from boldtailor._regularizers import NORMALIZED_RIDGE, alpha_grid
+from boldtailor._ridge_cv import score_candidates
 from boldtailor._scalars import is_real
-from boldtailor._single_trial_fit import validate_alpha
 from boldtailor.data import AnalysisData
 from boldtailor.hrf_library import HrfLibrary
 from boldtailor.hrf_options import RemlHrfOptions
@@ -18,13 +19,6 @@ from boldtailor.ridge_results import (
     paired_scores,
     scoring_mask,
 )
-
-
-def _alpha_grid(alphas):
-    grid = tuple(validate_alpha(a) for a in alphas)
-    if not grid or len(set(grid)) != len(grid):
-        raise ValueError("alphas must be a nonempty grid of distinct penalties")
-    return grid
 
 
 def _validate_percentile(percentile):
@@ -54,7 +48,7 @@ def select_ridge_penalty(
     candidate_r2, alphas = paired_scores(
         scores, alphas, kind="normalized_ridge", grid_name="alphas"
     )
-    grid = _alpha_grid(alphas)
+    grid = alpha_grid(alphas)
     scores = np.asarray(candidate_r2, dtype=float)
     if scores.ndim != 2 or scores.shape[0] != len(grid):
         raise ValueError("candidate_r2 must have one row per alpha")
@@ -99,16 +93,14 @@ def score_ridge_candidates(
     SPM. This returns feature-level scores, without choosing a block-local
     penalty. Combine blocks before calling select_ridge_penalty.
     """
-    from boldtailor._ridge_cv import score_candidates
-
-    grid = tuple(sorted(_alpha_grid(alphas)))
     return score_candidates(
         data,
         predictors,
-        grid,
+        alphas,
         library,
         run_labels,
         feature_signature,
+        regularizer=NORMALIZED_RIDGE,
         encoding_mode=encoding_mode,
         hrf_method=hrf_method,
         reml_options=reml_options,

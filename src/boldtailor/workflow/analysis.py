@@ -1,18 +1,15 @@
 """Blockwise public-API calls: HRF selection, GLMs, and beta series."""
 
-from contextlib import redirect_stdout
 import logging
-import os
 
 import numpy as np
 import pandas as pd
 
 from boldtailor.results import AnalysisResult
 from boldtailor.single_trial_results import SharedTrialDesign
-from boldtailor.workflow._records import (
+from boldtailor.workflow.records import (
     BetaFit,
     GlmFit,
-    FitMetadata,
     BetaBlock,
     GlmBlock,
     SelectionBundle,
@@ -21,6 +18,7 @@ from boldtailor.workflow._records import (
 )
 
 from boldtailor.fit import fit, task_delta_r2
+from boldtailor.fractional_ridge import regularization
 from boldtailor import hrf_selection as selection_api
 from boldtailor.hrf_selection import evaluate_hrf_split
 from boldtailor.single_trial import fit_single_trials, fit_selected_hrfs
@@ -29,11 +27,6 @@ from boldtailor.diagnostics import correlate_rt
 from boldtailor.parallel import map_blocks
 from boldtailor.workflow.files import odd_even_parity, reaction_times
 from boldtailor.workflow.inputs import load_block
-from boldtailor.workflow.hrf_maps import (
-    selection_method,
-    selection_names,
-    selection_values,
-)
 
 log = logging.getLogger("boldtailor.workflow")
 
@@ -99,41 +92,18 @@ def select_hrfs(
     return selections
 
 
-def selection_maps(selections, n_features):
-    rows = len(selection_names(selection_method(selections)))
-    maps = {
-        name: np.full(
-            (rows if name in ("all", "odd", "even") else 3, n_features), np.nan
-        )
-        for name in ("all", "odd", "even", "odd_to_even", "even_to_odd")
-    }
-    for indices, bundle in selections.items():
-        for name in ("all", "odd", "even"):
-            result = bundle[name] if name == "all" else bundle[name].training_selection
-            maps[name][:, list(indices)] = selection_values(result)
-        for name in ("odd", "even"):
-            result = bundle[name]
-            target = "odd_to_even" if name == "odd" else "even_to_odd"
-            maps[target][:, list(indices)] = np.stack(
-                [result.test_r2, result.canonical_test_r2, result.delta_test_r2]
-            )
-    return maps
-
-
 def _glm_block(job, runs, root, model):
     indices, selection = job
     data = load_block(runs, root, indices, model.task_model)
     names = model.task_model.regressor_names
-    # Nilearn prints modulation notices without a verbosity option. Suppress
-    # stdout within each worker; warnings/stderr and parent progress stay visible.
-    with open(os.devnull, "w") as sink, redirect_stdout(sink):
-        result = fit(
-            data,
-            model,
-            hrf_selection=selection,
-            feature_signature=None if selection is None else _signature(runs, indices),
-        )
-        comparison = task_delta_r2(data, model, result)
+    # Design compilation already silences Nilearn's modulation notice at its call.
+    result = fit(
+        data,
+        model,
+        hrf_selection=selection,
+        feature_signature=None if selection is None else _signature(runs, indices),
+    )
+    comparison = task_delta_r2(data, model, result)
     designs = (
         {(i, 0): x for i, x in enumerate(result.design_matrices)}
         if isinstance(result, AnalysisResult)
@@ -160,37 +130,31 @@ def _jobs(blocks, selections):
     ]
 
 
+_GLM_MAPS = ("effects", "variances", "t", "z", "r2")
+
+
 def fit_glms(runs, root, blocks, model, *, selections=None, n_jobs=1) -> GlmFit:
     """Fit one contrast per task regressor using SPM or the selected HRF per feature."""
     n = runs[0].image.shape[1]
     rows = len(model.task_model.regressor_names)
-    result = GlmFit(
-        effects=np.full((rows, n), np.nan),
-        variances=np.full((rows, n), np.nan),
-        t=np.full((rows, n), np.nan),
-        z=np.full((rows, n), np.nan),
-        r2=np.full((3, n), np.nan),
-        designs={},
-        provenance=[],
-    )
+    maps = {key: np.full((3 if key == "r2" else rows, n), np.nan) for key in _GLM_MAPS}
+    designs, provenance = {}, []
     for (indices, _), block in map_blocks(
         _glm_block, _jobs(blocks, selections), args=(runs, root, model), n_jobs=n_jobs
     ):
-        for key in ("effects", "variances", "t", "z", "r2"):
-            result[key][:, indices] = block[key]
-        _update_result_metadata(result, block, indices)
+        for key in _GLM_MAPS:
+            maps[key][:, indices] = block[key]
+        designs.update(block["designs"])
+        provenance.append(_block_record(block, indices))
         log.info("GLM: %s–%s", indices[0], indices[-1])
-    return result
+    return GlmFit(**maps, designs=designs, provenance=tuple(provenance))
 
 
-def _update_result_metadata(result: FitMetadata, block, indices):
-    """Update result designs and append the block provenance in place."""
-    result["designs"].update(block["designs"])
-    result["provenance"].append(
-        dict(
-            grayordinate_indices=np.asarray(indices).tolist(),
-            record=block["provenance"],
-        )
+def _block_record(block, indices):
+    """One block's provenance, labeled with the grayordinates it covers."""
+    return dict(
+        grayordinate_indices=np.asarray(indices).tolist(),
+        record=block["provenance"],
     )
 
 
@@ -252,8 +216,6 @@ def fit_beta_series(
 ) -> BetaFit:
     """Fit raw trials at the supplied penalty; tuning is a separate operation."""
     hrf = "canonical" if selections is None else "optimized"
-    from boldtailor.fractional_ridge import regularization
-
     alpha, fractions = regularization(
         ridge_alpha, ridge_fraction, runs[0].image.shape[1]
     )
@@ -261,43 +223,58 @@ def fit_beta_series(
         f"alpha={alpha:g})" if fractions is None else "fractional ridge)"
     )
     log.info("%s: fitting %d runs in %d blocks", label, len(runs), len(blocks))
-    n = runs[0].image.shape[1]
-    result = BetaFit(
-        betas=[np.full((len(r.events), n), np.nan, dtype=np.float32) for r in runs],
-        r2=np.full((3, n), np.nan),
-        designs={},
-        provenance=[],
-        ridge_alpha=alpha,
+    fitted = _assemble_beta_blocks(
+        map_blocks(
+            _beta_block,
+            _jobs(blocks, selections),
+            args=(runs, root, ridge_alpha, task_model, fractions),
+            n_jobs=n_jobs,
+        ),
+        runs,
+        per_feature_alphas=fractions is not None,
     )
-    if fractions is not None:
-        result.update(
-            ridge_fraction=fractions, run_ridge_alphas=np.full((len(runs), n), np.nan)
-        )
-    for (indices, _), block in map_blocks(
-        _beta_block,
-        _jobs(blocks, selections),
-        args=(runs, root, ridge_alpha, task_model, fractions),
-        n_jobs=n_jobs,
-    ):
-        for target, values in zip(result["betas"], block["betas"], strict=True):
-            target[:, indices] = values
-        result["r2"][:, indices] = block["r2"]
-        if "run_ridge_alphas" in result:
-            result["run_ridge_alphas"][:, indices] = np.asarray(
-                block["run_ridge_alphas"]
-            )
-        result["trial_table"] = block["trial_table"]
-        _update_result_metadata(result, block, indices)
-    result["rt"] = _rt_correlations(result, runs, task_model)
     log.info("%s: complete", label)
-    return result
+    return BetaFit(
+        **fitted,
+        regularization="normalized_ridge" if fractions is None else "fractional_ridge",
+        ridge_alpha=alpha,
+        ridge_fraction=fractions,
+        rt=_rt_correlations(fitted["betas"], runs, task_model),
+        hrf_selections=selections,
+    )
 
 
-def _rt_correlations(result, runs, task_model):
+def _assemble_beta_blocks(fitted_blocks, runs, *, per_feature_alphas):
+    """Session-wide arrays filled block by block; the trial table is block-invariant."""
+    n = runs[0].image.shape[1]
+    betas = [np.full((len(r.events), n), np.nan, dtype=np.float32) for r in runs]
+    r2 = np.full((3, n), np.nan)
+    run_alphas = np.full((len(runs), n), np.nan) if per_feature_alphas else None
+    designs, provenance, trial_table = {}, [], None
+    for (indices, _), block in fitted_blocks:
+        for target, values in zip(betas, block["betas"], strict=True):
+            target[:, indices] = values
+        r2[:, indices] = block["r2"]
+        if run_alphas is not None:
+            run_alphas[:, indices] = np.asarray(block["run_ridge_alphas"])
+        trial_table = block["trial_table"] if trial_table is None else trial_table
+        designs.update(block["designs"])
+        provenance.append(_block_record(block, indices))
+    return dict(
+        betas=tuple(betas),
+        r2=r2,
+        run_ridge_alphas=run_alphas,
+        designs=designs,
+        provenance=tuple(provenance),
+        trial_table=trial_table,
+    )
+
+
+def _rt_correlations(betas, runs, task_model):
     if "response_time" not in task_model.regressor_names:
         return None
     return correlate_rt(
-        result["betas"],
+        betas,
         reaction_times(runs),
         run_numbers=[r.number for r in runs],
     )

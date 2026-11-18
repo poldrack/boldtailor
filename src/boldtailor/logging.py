@@ -39,8 +39,8 @@ def _merge_context(parent, updates):
 def bind_context(
     *,
     execution_id: str | None | _Inherited = _INHERIT,
-    data_id: str | None | _Inherited = _INHERIT,
-    analysis_id: str | None | _Inherited = _INHERIT,
+    data_fingerprint: str | None | _Inherited = _INHERIT,
+    analysis_fingerprint: str | None | _Inherited = _INHERIT,
     run_index: int | None | _Inherited = _INHERIT,
     inherit: bool = True,
 ) -> Iterator[None]:
@@ -51,8 +51,8 @@ def bind_context(
     """
     updates = _context_updates(
         execution_id=execution_id,
-        data_id=data_id,
-        analysis_id=analysis_id,
+        data_fingerprint=data_fingerprint,
+        analysis_fingerprint=analysis_fingerprint,
         run_index=run_index,
     )
     parent = _LOG_CONTEXT.get() if inherit else {}
@@ -70,29 +70,29 @@ def emit_event(
     level: int = logging.INFO,
     error: Exception | str | None = None,
     execution_id: str | None | _Inherited = _INHERIT,
-    data_id: str | None | _Inherited = _INHERIT,
-    analysis_id: str | None | _Inherited = _INHERIT,
+    data_fingerprint: str | None | _Inherited = _INHERIT,
+    analysis_fingerprint: str | None | _Inherited = _INHERIT,
     run_index: int | None | _Inherited = _INHERIT,
 ) -> Mapping[str, object]:
     """Emit an event with inherited context and explicit per-event overrides.
 
     Omitted fields inherit; None clears a field for this event only.
     """
-    payload = _make_event(
+    payload = make_event(
         event=event,
         stage=stage,
         level=level,
         error=error,
         execution_id=execution_id,
-        data_id=data_id,
-        analysis_id=analysis_id,
+        data_fingerprint=data_fingerprint,
+        analysis_fingerprint=analysis_fingerprint,
         run_index=run_index,
     )
-    _emit_record(payload, level=level)
+    emit_record(payload, level=level)
     return payload
 
 
-def _emit_record(payload: Mapping[str, object], *, level: int = logging.INFO) -> None:
+def emit_record(payload: Mapping[str, object], *, level: int = logging.INFO) -> None:
     logging.getLogger(_LOGGER_NAME).log(
         level,
         json.dumps(
@@ -114,28 +114,28 @@ def append_event_history(
 def _context_updates(
     *,
     execution_id: str | None | _Inherited,
-    data_id: str | None | _Inherited,
-    analysis_id: str | None | _Inherited,
+    data_fingerprint: str | None | _Inherited,
+    analysis_fingerprint: str | None | _Inherited,
     run_index: int | None | _Inherited,
 ) -> dict[str, object]:
     values = dict(
         execution_id=execution_id,
-        data_id=data_id,
-        analysis_id=analysis_id,
+        data_fingerprint=data_fingerprint,
+        analysis_fingerprint=analysis_fingerprint,
         run_index=run_index,
     )
     return {key: value for key, value in values.items() if value is not _INHERIT}
 
 
-def _make_event(
+def make_event(
     event: str,
     *,
     stage: str,
     level: int = logging.INFO,
     error: Exception | str | None = None,
     execution_id: str | None | _Inherited = _INHERIT,
-    data_id: str | None | _Inherited = _INHERIT,
-    analysis_id: str | None | _Inherited = _INHERIT,
+    data_fingerprint: str | None | _Inherited = _INHERIT,
+    analysis_fingerprint: str | None | _Inherited = _INHERIT,
     run_index: int | None | _Inherited = _INHERIT,
 ) -> Mapping[str, object]:
     payload: dict[str, object] = {
@@ -147,13 +147,13 @@ def _make_event(
     }
     updates = _context_updates(
         execution_id=execution_id,
-        data_id=data_id,
-        analysis_id=analysis_id,
+        data_fingerprint=data_fingerprint,
+        analysis_fingerprint=analysis_fingerprint,
         run_index=run_index,
     )
     payload.update(_merge_context(_LOG_CONTEXT.get(), updates))
     if error is not None:
-        payload["error_code"] = _error_code(error)
+        payload["error_code"] = error_code(error)
     return MappingProxyType(payload)
 
 
@@ -165,8 +165,8 @@ def _history_entry(event: Mapping[str, object]) -> Mapping[str, object]:
         "event",
         "stage",
         "execution_id",
-        "data_id",
-        "analysis_id",
+        "data_fingerprint",
+        "analysis_fingerprint",
         "run_index",
         "error_code",
     )
@@ -184,7 +184,7 @@ def _timestamp() -> str:
     )
 
 
-def _error_code(error: Exception | str) -> str:
+def error_code(error: Exception | str) -> str:
     if isinstance(error, (ArithmeticError, np.linalg.LinAlgError)):
         return "numerical_failure"
     if isinstance(error, (ValueError, TypeError)):

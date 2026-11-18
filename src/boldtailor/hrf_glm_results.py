@@ -14,14 +14,14 @@ from boldtailor._arrays import (
 )
 from boldtailor.hrf_results import HrfSelectionResult
 from boldtailor.provenance import ProvenanceRecord
-from boldtailor.results import _AnalysisAccessors, _ContrastResult, owned_contrasts
+from boldtailor.results import AnalysisAccessors, ContrastResult, owned_contrasts
 
 
-@dataclass(frozen=True, kw_only=True)
-class HrfAnalysisResult(_AnalysisAccessors):
+@dataclass(frozen=True, kw_only=True, eq=False)
+class HrfAnalysisResult(AnalysisAccessors):
     """Contrast maps in input feature order; designs rebuilt per (run, HRF ID)."""
 
-    _contrasts: Mapping[str, _ContrastResult]
+    _contrasts: Mapping[str, ContrastResult]
     _run_r2: tuple[np.ndarray, ...]
     _r2: np.ndarray
     _provenance: ProvenanceRecord
@@ -65,10 +65,6 @@ class HrfAnalysisResult(_AnalysisAccessors):
             key: self.rebuild_group_design(*key)
             for key in self._group_design_provenance
         }
-
-    def group_design(self, run: int, hrf_id: int) -> pd.DataFrame:
-        """Compatibility alias for rebuild_group_design; performs reconstruction."""
-        return self.rebuild_group_design(run, hrf_id)
 
     @property
     def group_design_provenance(self) -> dict:

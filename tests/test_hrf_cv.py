@@ -61,7 +61,8 @@ def generated(data, library, cid, task_model, amplitudes, profiled_gain=2.0):
 
 def test_statistics_shapes_and_profiled_columns(task_fixture):
     """Verify statistics shapes and profiled columns."""
-    from boldtailor._hrf_cv import prepare_runs, signal_statistics
+    from boldtailor._hrf_cv import signal_statistics
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     runs = prepare_runs(data, library, NSD)
@@ -90,7 +91,8 @@ def test_statistics_shapes_and_profiled_columns(task_fixture):
 @pytest.mark.parametrize("batch", [1, 2, 32])
 def test_task_model_loro_matches_stacked_nilearn_ols(task_fixture, batch):
     """Verify task model loro matches stacked Nilearn OLS."""
-    from boldtailor._hrf_cv import loro_scores, prepare_runs, signal_statistics
+    from boldtailor._hrf_cv import loro_scores, signal_statistics
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     runs = prepare_runs(data, library, NSD)
@@ -101,7 +103,8 @@ def test_task_model_loro_matches_stacked_nilearn_ols(task_fixture, batch):
 
 def test_task_only_model_reproduces_mean_stimulus_statistics(task_fixture):
     """Verify task only model reproduces mean stimulus statistics."""
-    from boldtailor._hrf_cv import loro_scores, prepare_runs, signal_statistics
+    from boldtailor._hrf_cv import loro_scores, signal_statistics
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     runs = prepare_runs(data, library)
@@ -115,7 +118,8 @@ def test_task_only_model_reproduces_mean_stimulus_statistics(task_fixture):
 
 def test_noise_free_task_model_scores_one_only_with_the_full_model(task_fixture):
     """Verify noise free task model scores one only with the full model."""
-    from boldtailor._hrf_cv import loro_scores, prepare_runs, signal_statistics
+    from boldtailor._hrf_cv import loro_scores, signal_statistics
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     clean = generated(data, library, 2, NSD, amplitudes=[1.0, 4.0, -2.5])
@@ -152,7 +156,7 @@ def test_singular_pooled_training_matrix_marks_candidate_ineligible():
 
 def test_run_level_rank_failures_are_candidate_specific(task_fixture):
     """Verify run level rank failures are candidate specific."""
-    from boldtailor._hrf_cv import prepare_runs
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     frames = columns_for(data, library, 0, NSD)
@@ -174,7 +178,7 @@ def test_run_level_rank_failures_are_candidate_specific(task_fixture):
 
 def test_profiled_column_inside_nuisance_span_is_ineligible(task_fixture):
     """Verify profiled column inside nuisance span is ineligible."""
-    from boldtailor._hrf_cv import prepare_runs
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     frames = columns_for(data, library, 1, NSD)
@@ -189,20 +193,19 @@ def test_profiled_column_inside_nuisance_span_is_ineligible(task_fixture):
     assert not ok and "profiled" in reason
 
 
-def test_trial_eligibility_is_separate_from_task_model_eligibility(task_fixture):
-    """Verify trial eligibility is separate from task model eligibility."""
-    from boldtailor._hrf_cv import prepare_runs
+def test_trial_matrix_has_one_column_per_event_whatever_the_task_model(task_fixture):
+    """The single-trial matrix follows the events, not the task model's regressors."""
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     run = prepare_runs(data, library, NSD)[0]
-    assert run.trial_eligible(1) == (True, "")
     assert run.trial_matrix(1).shape == (len(data.frame_times[0]), 5)
     assert len(run.events) == 5
 
 
 def test_cache_key_includes_task_model_and_modulator_values(task_fixture):
     """Verify cache key includes task model and modulator values."""
-    from boldtailor._hrf_cv import prepare_runs
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     base = prepare_runs(data, library, NSD)[0]
@@ -223,7 +226,7 @@ def test_cache_key_includes_task_model_and_modulator_values(task_fixture):
 
 def test_onsets_outside_supported_window_are_rejected(task_fixture):
     """Verify onsets outside supported window are rejected."""
-    from boldtailor._hrf_cv import prepare_runs
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     events = list(data.events)
@@ -237,7 +240,8 @@ def test_onsets_outside_supported_window_are_rejected(task_fixture):
 
 def test_run_ineligible_candidate_scores_minus_inf(task_fixture):
     """Verify run ineligible candidate scores minus infinity."""
-    from boldtailor._hrf_cv import loro_scores, prepare_runs, signal_statistics
+    from boldtailor._hrf_cv import loro_scores, signal_statistics
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     frames = columns_for(data, library, 0, NSD)
@@ -271,7 +275,7 @@ def test_prediction_loss_tolerance_sums_absolute_regressor_cross_terms():
 )
 def test_prepare_runs_names_runs_by_supplied_labels(task_fixture, broken, column):
     """Verify prepare runs names runs by supplied labels."""
-    from boldtailor._hrf_cv import prepare_runs
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     events, confounds = list(data.events), list(data.confounds)
@@ -301,7 +305,7 @@ def test_prepare_runs_names_runs_by_supplied_labels(task_fixture, broken, column
 
 def test_blocks_keep_the_unprojected_task_columns(task_fixture):
     """Verify blocks keep the unprojected task columns."""
-    from boldtailor._hrf_cv import prepare_runs
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     runs = prepare_runs(data, library, NSD)
@@ -313,7 +317,7 @@ def test_blocks_keep_the_unprojected_task_columns(task_fixture):
 
 def test_ineligible_blocks_have_zero_unprojected_columns(task_fixture):
     """Verify ineligible blocks have zero unprojected columns."""
-    from boldtailor._hrf_cv import prepare_runs
+    from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
     frames = columns_for(data, library, 0, NSD)
@@ -328,3 +332,64 @@ def test_ineligible_blocks_have_zero_unprojected_columns(task_fixture):
     assert not runs[2].eligible(0)[0]
     assert runs[2].block(0).raw.shape == (len(data.frame_times[2]), 3)
     assert np.all(runs[2].block(0).raw == 0)
+
+
+# --- cached run designs are sealed ------------------------------------------------
+
+
+def test_cached_run_design_arrays_are_read_only(task_fixture):
+    """Process-cached designs are shared by every analysis, so their arrays,
+    including those of ineligible candidates, reject in-place writes.
+    """
+    from boldtailor._run_design import prepare_runs
+
+    data, library = task_fixture
+    run = prepare_runs(data, library, NSD)[0]
+    shared = [run.q, run.nuisance, run.times, run.trial_matrix(1), *run.block(1)]
+    assert not any(array.flags.writeable for array in shared)
+    with pytest.raises(ValueError, match="read-only"):
+        run.block(1).x[0, 0] = 1.0
+    frames = columns_for(data, library, 0, NSD)
+    confounds = [
+        n.assign(null_task=f["task"].to_numpy()) if r == 2 else n
+        for r, (n, f) in enumerate(zip(data.confounds, frames, strict=True))
+    ]
+    altered = from_arrays(
+        data.signals, data.events, frame_times=data.frame_times, confounds=confounds
+    )
+    ineligible = prepare_runs(altered, library, NSD)[2]
+    assert not ineligible.eligible(0)[0]
+    assert not any(array.flags.writeable for array in ineligible.block(0))
+
+
+def test_cached_run_design_exposes_no_mutable_bookkeeping(task_fixture):
+    """Eligibility is read through methods; no public attribute is a mutable
+    container another caller could alter.
+    """
+    from boldtailor._run_design import prepare_runs
+
+    data, library = task_fixture
+    run = prepare_runs(data, library, NSD)[0]
+    run.eligible(1), run.trial_matrix(1)
+    public = {k: v for k, v in vars(run).items() if not k.startswith("_")}
+    assert not any(isinstance(v, (dict, list, set)) for v in public.values())
+    assert run.eligible(1) == (True, "")
+
+
+def test_trial_matrices_are_cached_per_design_and_released_with_it(task_fixture):
+    """A design reuses its own trial matrices and is freed, with them, once the
+    design cache drops it.
+    """
+    import gc
+    import weakref
+
+    from boldtailor import _run_design
+
+    data, library = task_fixture
+    run = _run_design.prepare_runs(data, library, NSD)[0]
+    assert run.trial_matrix(1) is run.trial_matrix(1)
+    reference = weakref.ref(run)
+    del run
+    _run_design._cached_design.cache_clear()
+    gc.collect()
+    assert reference() is None

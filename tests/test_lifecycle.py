@@ -9,13 +9,15 @@ import pytest
 
 from boldtailor.data import from_arrays
 from boldtailor.fit import fit, task_delta_r2
+from boldtailor.fractional_ridge import score_fraction_candidates
 from boldtailor.hrf_selection import evaluate_hrf_split, select_hrfs
 from boldtailor.logging import emit_event
 from boldtailor.model import ModelSpec
 from boldtailor.prepared import PreparedDesignAnalysis
+from boldtailor.ridge_selection import score_ridge_candidates
 from boldtailor.prepared_fit import fit_prepared, task_delta_r2_prepared
 from boldtailor.single_trial import fit_selected_hrfs, fit_single_trials
-from boldtailor._software import software_environment
+from boldtailor.provenance import software_environment
 
 ENTRY_POINTS = [
     "fit",
@@ -28,6 +30,8 @@ ENTRY_POINTS = [
     "selected_glm_task_delta_r2",
     "hrf_selection",
     "hrf_independent_evaluation",
+    "encoding_guided_ridge_cv",
+    "encoding_guided_fractional_ridge_cv",
 ]
 # Entry points whose lifecycle events are not named after the entry point.
 EVENT_PREFIX = {
@@ -126,7 +130,7 @@ def selected_glm_problem(selected_fixture, complete_sources):
 
 def _glm_calls(glm_problem):
     data, model, full = glm_problem
-    ar1 = replace(model, noise_model="ar1")
+    ar1 = model.replace(noise_model="ar1")
     return {
         "fit": (
             lambda: fit(data, model),
@@ -174,7 +178,7 @@ def _prepared_calls(prepared_problem):
     prepared, kwargs, full = prepared_problem
     bad = dict(kwargs, model_metadata={"bad": object()})
     record = full.provenance
-    unprepared = replace(full, _provenance=replace(record, activities=()))
+    unprepared = replace(full, _provenance=record.replace(activities=()))
     return {
         "prepared_fit": (
             lambda: fit_prepared(prepared, **kwargs),
@@ -190,7 +194,7 @@ def _prepared_calls(prepared_problem):
 def _selected_glm_calls(selected_glm_problem):
     data, model, kwargs, full = selected_glm_problem
     wrong = dict(kwargs, feature_signature="wrong")
-    ar1 = replace(model, noise_model="ar1")
+    ar1 = model.replace(noise_model="ar1")
     return {
         "selected_glm_fit": (
             lambda: fit(data, model, **kwargs),
@@ -203,9 +207,26 @@ def _selected_glm_calls(selected_glm_problem):
     }
 
 
-@pytest.fixture
-def entry_calls(glm_problem, selected_fixture, prepared_problem, selected_glm_problem):
+def _ridge_scoring_calls(ridge_problem):
+    data, predictors, _ = ridge_problem
     return {
+        "encoding_guided_ridge_cv": (
+            lambda: score_ridge_candidates(data, predictors, alphas=[0.0, 1.0]),
+            lambda: score_ridge_candidates(data, predictors, alphas=[-1.0]),
+        ),
+        "encoding_guided_fractional_ridge_cv": (
+            lambda: score_fraction_candidates(data, predictors, fractions=[0.5, 1.0]),
+            lambda: score_fraction_candidates(data, predictors, fractions=[2.0]),
+        ),
+    }
+
+
+@pytest.fixture
+def entry_calls(
+    glm_problem, selected_fixture, prepared_problem, selected_glm_problem, ridge_problem
+):
+    return {
+        **_ridge_scoring_calls(ridge_problem),
         **_glm_calls(glm_problem),
         **_single_trial_calls(selected_fixture),
         **_selection_calls(selected_fixture),
@@ -243,7 +264,10 @@ def break_late(monkeypatch):
 
 def _assert_context_reset():
     after = emit_event("after_entry_point", stage="test")
-    assert not {"execution_id", "data_id", "analysis_id", "run_index"} & after.keys()
+    assert (
+        not {"execution_id", "data_fingerprint", "analysis_fingerprint", "run_index"}
+        & after.keys()
+    )
 
 
 @pytest.mark.parametrize("name", ENTRY_POINTS)
@@ -258,8 +282,8 @@ def test_success_logs_started_then_completed_with_one_execution_id(
     prefix = EVENT_PREFIX.get(name, name)
     assert [e["event"] for e in events] == [f"{prefix}_started", f"{prefix}_completed"]
     assert len({e["execution_id"] for e in events}) == 1
-    assert "analysis_id" not in events[0]
-    assert len({e.get("data_id") for e in events}) == 1
+    assert "analysis_fingerprint" not in events[0]
+    assert len({e.get("data_fingerprint") for e in events}) == 1
     _assert_context_reset()
 
 
@@ -280,8 +304,8 @@ def test_completion_log_and_provenance_share_operation_identity(
         k: v for k, v in completed.items() if k not in timing
     }
     assert completed["execution_id"] == provenance.execution_id
-    assert completed.get("analysis_id") == provenance.analysis_fingerprint
-    assert completed.get("data_id") == provenance.metadata_fingerprint
+    assert completed.get("analysis_fingerprint") == provenance.analysis_fingerprint
+    assert completed.get("data_fingerprint") == provenance.data_fingerprint
     assert len(provenance.events) <= 8
 
 
@@ -300,8 +324,8 @@ def test_late_failure_logs_failed_and_never_completed(
     prefix = EVENT_PREFIX.get(name, name)
     assert [e["event"] for e in events] == [f"{prefix}_started", f"{prefix}_failed"]
     assert len({e["execution_id"] for e in events}) == 1
-    assert "analysis_id" not in events[0]
-    assert events[0].get("data_id") == events[-1].get("data_id")
+    assert "analysis_fingerprint" not in events[0]
+    assert events[0].get("data_fingerprint") == events[-1].get("data_fingerprint")
     assert events[-1]["level"] == "ERROR"
     assert events[-1]["error_code"] == "operation_failed"
     _assert_context_reset()
@@ -320,8 +344,8 @@ def test_early_argument_failure_logs_failed_and_never_completed(
     prefix = EVENT_PREFIX.get(name, name)
     assert [e["event"] for e in events] == [f"{prefix}_started", f"{prefix}_failed"]
     assert len({e["execution_id"] for e in events}) == 1
-    assert "analysis_id" not in events[0]
-    assert events[0].get("data_id") == events[-1].get("data_id")
+    assert "analysis_fingerprint" not in events[0]
+    assert events[0].get("data_fingerprint") == events[-1].get("data_fingerprint")
     assert events[-1]["level"] == "ERROR"
     assert events[-1]["error_code"] == "invalid_input"
     assert "private" not in caplog.text
