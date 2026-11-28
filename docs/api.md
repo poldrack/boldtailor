@@ -94,10 +94,13 @@ use the default task-only model.
 `CompiledDesign` contains `matrix`, `excluded_event_count`, and
 `min_onset_cutoff`. Events earlier than the cutoff are excluded with a warning.
 
-`boldtailor.design.kernel_task_columns(frame_times, events, kernel, model, run)`
-returns the Nilearn task columns for one peak-one kernel, in Nilearn's order,
-with each event's amplitude scaled so its response peaks at one and no drift or
-constant column; compilation errors are re-raised as `ValueError` naming `run`.
+`boldtailor.design.kernel_task_columns(frame_times, events, kernel, model, run,
+reference_duration=None)` returns the Nilearn task columns for one peak-one
+kernel, in Nilearn's order, with event amplitudes sharing the time-on-task
+reference scale (or, with `reference_duration=None`, each event's response
+scaled to peak at one) and no drift or constant column; compilation errors are
+re-raised as `ValueError` naming `run`. `task_columns` takes the same
+`reference_duration` keyword.
 
 `AnalysisResult` provides:
 
@@ -508,14 +511,22 @@ The module constants are `CANONICAL_PARAMETERS` (that tuple), `OVERSAMPLING`
 `informative_parameters` (names among the six with at least three distinct
 custom values and nonzero width), `candidate_bound_flags(margin=0.02)`
 (per-candidate `(n_candidates, 6, 2)` edge flags), `curves`, `times`, and
-`fingerprint`. Every curve peaks at one. Every event's predicted response is scaled to a peak of one (kernels are
-also stored at unit peak). A beta is therefore the peak BOLD response to that
-presentation in signal units, independent of TR, oversampling, and event
-duration, and comparable across grayordinates with different selected HRFs.
-This matches GLMsingle's convention. Nilearn derivative and FIR bases are passed to Nilearn unchanged (sum-to-one for the canonical bases); user-supplied kernels are used exactly as given. Plain `hrf_model="spm"` or
+`fingerprint`. Every curve peaks at one. Kernels are stored at unit peak. Condition-level task columns use
+time-on-task scaling by default (`TaskModel(event_scaling="time_on_task")`):
+one amplitude per HRF makes an event lasting the reference duration peak at
+one, so a beta is the peak BOLD response to a reference-duration event in
+signal units, independent of TR and oversampling and comparable across
+grayordinates with different selected HRFs; longer events give
+proportionally larger responses. When all events share one duration that
+duration is the reference, so each event peaks at one, as in GLMsingle;
+otherwise pass `reference_duration`. `event_scaling="peak"` scales every event
+to its own unit peak instead. Single-trial columns always peak at one per
+trial. Nilearn derivative and FIR bases are passed to Nilearn unchanged (sum-to-one for the canonical bases); user-supplied kernels are used exactly as given. Plain `hrf_model="spm"` or
 `"glover"` in `ModelSpec` follows the same convention, so canonical and
 selected-HRF betas share a scale; provenance records
-`hrf_normalization="peak_one_event_response"` (Nilearn derivative bases record
+`hrf_normalization="peak_one_reference_event"` with `event_scaling` and the
+resolved `reference_duration` for time-on-task scaling, or
+`"peak_one_event_response"` for peak scaling and single-trial fits (Nilearn derivative bases record
 `"nilearn_sum_one"`; FIR and user-supplied kernels record no normalization). Table rows and curve rows follow stable candidate IDs. The
 table's `peak_time` is the full-curve maximum on the 0.1-second export grid.
 Custom rows are sorted deterministically; duplicate rows are rejected.
@@ -634,8 +645,33 @@ the output JSON. Reports count unsupported and provisional selections.
 CV map names and default output paths are unchanged.
 
 From `boldtailor.model`: `Modulator(column, missing="error", kind="numeric",
-levels=None, reference=None)` and `TaskModel(modulators=())`, with `regressor_names`, `profiled_names`,
+levels=None, reference=None)` and `TaskModel(modulators=(),
+event_scaling="time_on_task", reference_duration=None)`, with
+`regressor_names`, `profiled_names`, `event_scaling`, `reference_duration`,
 `fingerprint`, and `to_dict()`.
+
+`event_scaling` is `"time_on_task"` or `"peak"`. Under time-on-task scaling every
+event of every condition column shares one amplitude per HRF, set so an event
+lasting `reference_duration` seconds peaks at one; a beta is then the peak
+response to such an event and percent signal change is `100 * beta / baseline`
+for that event length. With `reference_duration=None` all events in all runs of
+a call must share one duration, which becomes the reference; otherwise
+selection and design compilation raise `ValueError`. The reference is resolved
+once per call, so every run and CV fold shares one scale. `"peak"` scales each
+event to its own unit peak (the previous behaviour) and accepts no reference.
+Both settings enter equality, `to_dict()`, the fingerprint, and
+`is_subset_of`. `ModelSpec(..., event_scaling=None, reference_duration=None)`
+holds the same settings for designs without a `task_model` (default
+time-on-task); with a `task_model` they come from it, and setting them on
+`ModelSpec` as well raises `ValueError`.
+
+A `Modulator` with `kind="duration"` adds one regressor `<column>_duration`:
+unit-height events at the trial onsets lasting the column's value in seconds
+(for example RT), scaled like every other column. It expresses an additional
+RT-duration component alongside fixed-duration conditions (Mumford et al.'s
+ConsDurRTDur). Values must be nonnegative; `missing="indicator"` gives missing
+trials zero height plus a `missing_<column>` indicator with the trial's own
+duration. Duration modulators require time-on-task scaling.
 
 A `Modulator` with `kind="categorical"` is reference-coded: `levels` (at least
 two distinct values, canonicalised with `level_name` and sorted numerically
@@ -949,7 +985,8 @@ modules: `expand_events`, `task_columns`, `hrf_model`, and
 `fraction_grid`, `regularization`, and `NORM_BASIS`
 (`boldtailor.fractional_ridge`), `r_squared`, `validate_alpha`, and
 `compile_trial_run` (`boldtailor.single_trial`), and
-`HRF_NORMALIZATION` (`boldtailor.model`).
+`HRF_NORMALIZATION` and `event_normalization(event_scaling)`, the provenance
+name recorded for a scaling mode (`boldtailor.model`).
 
 ## Session workflow and command line
 

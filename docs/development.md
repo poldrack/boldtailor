@@ -265,9 +265,13 @@ session-reliability notebook uses `sobol_hrf_library(n_samples=512, seed=0)`,
 512 Sobol samples over the original grid's gamma-parameter ranges.
 Candidate order is deterministic. Exported curves use a 0.1-second grid;
 convolution uses TR/50 and the supplied acquisition times. Kernels are stored
-at unit peak and each event's response is scaled to peak one
-(`HRF_NORMALIZATION = "peak_one_event_response"`), so a trial beta is the peak
-BOLD response to that event.
+at unit peak. Condition columns default to time-on-task scaling (one amplitude
+per HRF; a reference-duration event peaks at one,
+`TIME_ON_TASK_NORMALIZATION = "peak_one_reference_event"`), resolved once per
+call across runs in `prepare_runs`, `compile_designs`, and the selected-HRF
+GLM. Single-trial columns, and `event_scaling="peak"`, scale each event's
+response to peak one (`HRF_NORMALIZATION = "peak_one_event_response"`), so a
+trial beta is the peak BOLD response to that event.
 
 HRF selection pools leave-one-run-out prediction errors for a shared mean
 stimulus response. Training amplitudes are held fixed on the omitted run.

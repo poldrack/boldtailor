@@ -174,11 +174,17 @@ including HRF choice, noise PCs, and ridge fractions.
 Both packages can analyze surface data supplied as arrays; Boldtailor's NSD
 example additionally handles CIFTI loading and spatially matched exports.
 
-Raw beta magnitudes need care when comparing packages. Every event's predicted response is scaled to a peak of one (kernels are
-also stored at unit peak). A beta is therefore the peak BOLD response to that
-presentation in signal units, independent of TR, oversampling, and event
-duration, and comparable across grayordinates with different selected HRFs.
-This matches GLMsingle's convention. Nilearn derivative and FIR bases are passed to Nilearn unchanged (sum-to-one for the canonical bases); user-supplied kernels are used exactly as given. Remaining
+Raw beta magnitudes need care when comparing packages. Kernels are stored at unit peak. Condition-level task columns use
+time-on-task scaling by default (`TaskModel(event_scaling="time_on_task")`):
+one amplitude per HRF makes an event lasting the reference duration peak at
+one, so a beta is the peak BOLD response to a reference-duration event in
+signal units, independent of TR and oversampling and comparable across
+grayordinates with different selected HRFs; longer events give
+proportionally larger responses. When all events share one duration that
+duration is the reference, so each event peaks at one, as in GLMsingle;
+otherwise pass `reference_duration`. `event_scaling="peak"` scales every event
+to its own unit peak instead. Single-trial columns always peak at one per
+trial. Nilearn derivative and FIR bases are passed to Nilearn unchanged (sum-to-one for the canonical bases); user-supplied kernels are used exactly as given. Remaining
 scale differences come from signal units and nuisance handling.
 [GLMsingle normalization FAQ](https://glmsingle.readthedocs.io/en/latest/wiki.html#if-the-hrf-changes-from-voxel-to-voxel-doesn-t-that-pose-some-interpretation-difficulties-or-confounding-issues).
 

@@ -4,6 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests.oracles import PEAK
+
 from boldtailor.data import from_arrays
 from boldtailor.model import Modulator, TaskModel
 from tests.oracles import columns_for, loro_oracle, oracle_cv
@@ -12,7 +14,8 @@ NSD = TaskModel(
     (
         Modulator("response_time", missing="indicator"),
         Modulator("trial_type"),
-    )
+    ),
+    event_scaling="peak",
 )
 
 
@@ -107,7 +110,7 @@ def test_task_only_model_reproduces_mean_stimulus_statistics(task_fixture):
     from boldtailor._run_design import prepare_runs
 
     data, library = task_fixture
-    runs = prepare_runs(data, library)
+    runs = prepare_runs(data, library, task_model=PEAK)
     a, b, c, energy = signal_statistics(runs, data.signals, 32)
     assert a.shape[-2:] == (1, 1)
     np.testing.assert_allclose(c, np.broadcast_to(energy[:, None, :], c.shape))
@@ -128,7 +131,9 @@ def test_noise_free_task_model_scores_one_only_with_the_full_model(task_fixture)
     np.testing.assert_allclose(full[2], 1, atol=1e-10)
     assert np.all(full[[0, 1]] < 1 - 1e-6)
     task_only = loro_scores(
-        *signal_statistics(prepare_runs(clean, library), clean.signals, 32)
+        *signal_statistics(
+            prepare_runs(clean, library, task_model=PEAK), clean.signals, 32
+        )
     )
     assert np.all(task_only[2] < 1 - 1e-6)
 
@@ -210,8 +215,10 @@ def test_cache_key_includes_task_model_and_modulator_values(task_fixture):
     data, library = task_fixture
     base = prepare_runs(data, library, NSD)[0]
     assert prepare_runs(data, library, NSD)[0] is base
-    assert prepare_runs(data, library)[0] is not base
-    assert prepare_runs(data, library)[0].fingerprint != base.fingerprint
+    assert prepare_runs(data, library, task_model=PEAK)[0] is not base
+    assert (
+        prepare_runs(data, library, task_model=PEAK)[0].fingerprint != base.fingerprint
+    )
     events = list(data.events)
     events[0] = events[0].assign(response_time=[0.9, 1.4, 1.1, 0.9, 1.6])
     changed = from_arrays(
@@ -219,8 +226,8 @@ def test_cache_key_includes_task_model_and_modulator_values(task_fixture):
     )
     assert prepare_runs(changed, library, NSD)[0].fingerprint != base.fingerprint
     assert (
-        prepare_runs(changed, library)[0].fingerprint
-        == prepare_runs(data, library)[0].fingerprint
+        prepare_runs(changed, library, task_model=PEAK)[0].fingerprint
+        == prepare_runs(data, library, task_model=PEAK)[0].fingerprint
     )
 
 

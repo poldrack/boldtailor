@@ -30,8 +30,10 @@ def selection_task_model(task_model, include_rt=True):
         raise ValueError("include_rt must be a boolean")
     if include_rt:
         return task_model
-    return TaskModel(
-        tuple(m for m in task_model.modulators if m.column != "response_time")
+    return task_model.replace(
+        modulators=tuple(
+            m for m in task_model.modulators if m.column != "response_time"
+        )
     )
 
 
@@ -147,13 +149,15 @@ def _trim(run, task_model, automatic=False):
     )
 
 
-def _session_task_model(raw_runs, modulators):
+def _session_task_model(raw_runs, settings):
     """Detect the model; event problems become InputError (CLI exit code 2)."""
     try:
         return detect_task_model(
             [r.events for r in raw_runs],
-            modulators,
+            settings.modulators,
             labels=[r.label for r in raw_runs],
+            event_scaling=settings.event_scaling,
+            reference_duration=settings.reference_duration,
         )
     except ValueError as error:
         raise InputError(str(error)) from error
@@ -162,7 +166,7 @@ def _session_task_model(raw_runs, modulators):
 def load_session(settings, *, hrf_only=False):
     """Keep original event onsets and acquisition times when dropping NSS scans."""
     raw_runs, _ = load_runs(discover_runs(settings))
-    task_model = _session_task_model(raw_runs, settings.modulators)
+    task_model = _session_task_model(raw_runs, settings)
     automatic = settings.modulators is None
     runs = [_trim(run, task_model, automatic) for run in raw_runs]
     if len({tuple(r.confounds.columns) for r in runs}) != 1:

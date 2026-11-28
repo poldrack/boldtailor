@@ -6,6 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests.oracles import PEAK
+
 from tests.oracles import stimulus_regressor
 from boldtailor._single_trial_design import compile_trial_run
 from boldtailor.data import from_arrays
@@ -67,7 +69,9 @@ def test_pooled_loro_matches_stacked_training_ols(cv_fixture, batch):
     from boldtailor.hrf_selection import select_hrfs
 
     data, library = cv_fixture
-    result = select_hrfs(data, library=library, candidate_batch_size=batch)
+    result = select_hrfs(
+        data, library=library, candidate_batch_size=batch, task_model=PEAK
+    )
     expected = oracle_cv(data, library)[:, :3]
     np.testing.assert_array_equal(result.hrf_indices[:3], [0, 1, 2])
     np.testing.assert_allclose(result.cv_r2[:3], expected.max(axis=0), atol=1e-12)
@@ -92,7 +96,7 @@ def test_noise_free_mean_response_and_rank_redundant_nuisance(cv_fixture):
     ]
     ns = [n.assign(duplicate=n.motion * 1e4) for n in data.confounds]
     clean = replace_data(data, signals=ys, confounds=ns)
-    result = select_hrfs(clean, library=library)
+    result = select_hrfs(clean, library=library, task_model=PEAK)
     np.testing.assert_array_equal(result.hrf_indices, [2])
     np.testing.assert_allclose(result.cv_r2, 1, atol=1e-13)
 
@@ -108,7 +112,7 @@ def test_outer_test_changes_cannot_select_the_hrf(cv_fixture):
         ys[r] = np.random.default_rng(r).normal(size=ys[r].shape) * 100
         es[r] = es[r].assign(response_time=[99, 88, 77])
     changed = replace_data(data, signals=ys, events=es)
-    args = dict(library=library, train_runs=[0, 2], test_runs=[1, 3])
+    args = dict(library=library, train_runs=[0, 2], test_runs=[1, 3], task_model=PEAK)
     original = evaluate_hrf_split(data, **args)
     altered = evaluate_hrf_split(changed, **args)
     np.testing.assert_array_equal(
@@ -149,6 +153,7 @@ def test_amplitude_shift_is_not_refitted_on_test_runs(cv_fixture):
         library=library,
         train_runs=[0, 2],
         test_runs=[1, 3],
+        task_model=PEAK,
     )
     np.testing.assert_array_equal(result.training_selection.hrf_indices, [1])
     np.testing.assert_allclose(result.training_amplitudes, 3, atol=1e-12)
@@ -173,7 +178,9 @@ def test_invalid_folds_rejected(cv_fixture, train, test):
 
     data, library = cv_fixture
     with pytest.raises(ValueError):
-        evaluate_hrf_split(data, library=library, train_runs=train, test_runs=test)
+        evaluate_hrf_split(
+            data, library=library, train_runs=train, test_runs=test, task_model=PEAK
+        )
 
 
 def test_selection_requires_two_runs_and_valid_batch(cv_fixture):
@@ -188,10 +195,12 @@ def test_selection_requires_two_runs_and_valid_batch(cv_fixture):
         confounds=data.confounds[0],
     )
     with pytest.raises(ValueError, match="two|2"):
-        select_hrfs(single, library=library)
+        select_hrfs(single, library=library, task_model=PEAK)
     for batch in (0, -1, True, 1.5):
         with pytest.raises(ValueError):
-            select_hrfs(data, library=library, candidate_batch_size=batch)
+            select_hrfs(
+                data, library=library, candidate_batch_size=batch, task_model=PEAK
+            )
 
 
 def test_canonical_only_negative_scores_and_stable_ties(cv_fixture):
@@ -205,7 +214,7 @@ def test_canonical_only_negative_scores_and_stable_ties(cv_fixture):
         for r, (e, t) in enumerate(zip(data.events, data.frame_times, strict=True))
     ]
     negative = replace_data(data, signals=ys)
-    result = select_hrfs(negative, library=library)
+    result = select_hrfs(negative, library=library, task_model=PEAK)
     assert result.cv_r2[0] < 0
     assert result.hrf_indices[0] == 0
     # Custom candidates differing only after the acquired response are tied.
@@ -216,7 +225,7 @@ def test_canonical_only_negative_scores_and_stable_ties(cv_fixture):
     t = np.arange(60) * 1.6
     x = stimulus_regressor(e, t, tied.candidates[1])
     short = from_arrays([x[:, None], x[:, None]], [e, e], frame_times=[t, t])
-    answer = select_hrfs(short, library=tied)
+    answer = select_hrfs(short, library=tied, task_model=PEAK)
     assert answer.hrf_indices[0] == 1
 
 
@@ -231,13 +240,13 @@ def test_structurally_invalid_candidate_excluded_and_canonical_nan(cv_fixture):
         x, _, _ = compile_trial_run(e, t, n, "r")
         ns.append(pd.concat([n, x.rename(columns=lambda c: "null_" + c)], axis=1))
     altered = replace_data(data, confounds=ns)
-    result = select_hrfs(altered, library=library)
+    result = select_hrfs(altered, library=library, task_model=PEAK)
     assert not np.any(result.hrf_indices == 0)
     assert np.isnan(result.canonical_cv_r2).all()
     assert np.isnan(result.delta_cv_r2).all()
     assert result.eligibility.loc[0, "eligible"] == False
     with pytest.raises(ValueError, match="eligib|estimab"):
-        select_hrfs(altered, library=HrfLibrary.from_parameters([]))
+        select_hrfs(altered, library=HrfLibrary.from_parameters([]), task_model=PEAK)
 
 
 def test_results_owned_metadata_independent_and_fingerprinted(cv_fixture):
@@ -245,16 +254,21 @@ def test_results_owned_metadata_independent_and_fingerprinted(cv_fixture):
     from boldtailor.hrf_selection import evaluate_hrf_split, select_hrfs
 
     data, library = cv_fixture
-    result = select_hrfs(data, library=library, feature_signature="axis-a")
+    result = select_hrfs(
+        data, library=library, feature_signature="axis-a", task_model=PEAK
+    )
     es = [e.assign(response_time=[-2, -3, -4], image=[7, 7, 7]) for e in data.events]
     same = select_hrfs(
-        replace_data(data, events=es), library=library, feature_signature="axis-a"
+        replace_data(data, events=es),
+        library=library,
+        feature_signature="axis-a",
+        task_model=PEAK,
     )
     key = lambda r: r.provenance.to_dict()["activities"][-1]["design_fingerprint"]
     assert key(result) == key(same)
     es[0].loc[0, "onset"] += 0.3
     assert key(result) != key(
-        select_hrfs(replace_data(data, events=es), library=library)
+        select_hrfs(replace_data(data, events=es), library=library, task_model=PEAK)
     )
     for array in (
         result.hrf_indices,
@@ -270,8 +284,12 @@ def test_results_owned_metadata_independent_and_fingerprinted(cv_fixture):
     table.loc[0, "reason"] = "changed"
     assert result.eligibility.loc[0, "reason"] != "changed"
     assert result.feature_signature == "axis-a"
-    a = evaluate_hrf_split(data, library=library, train_runs=[0, 2], test_runs=[1, 3])
-    b = evaluate_hrf_split(data, library=library, train_runs=[1, 3], test_runs=[0, 2])
+    a = evaluate_hrf_split(
+        data, library=library, train_runs=[0, 2], test_runs=[1, 3], task_model=PEAK
+    )
+    b = evaluate_hrf_split(
+        data, library=library, train_runs=[1, 3], test_runs=[0, 2], task_model=PEAK
+    )
     assert (
         a.provenance.to_dict()["activities"][-1]
         != b.provenance.to_dict()["activities"][-1]
@@ -285,7 +303,8 @@ def nsd_model():
         (
             Modulator("response_time", missing="indicator"),
             Modulator("trial_type"),
-        )
+        ),
+        event_scaling="peak",
     )
 
 
@@ -339,7 +358,7 @@ def test_task_model_changes_selection_identity_and_rt_now_matters(cv_fixture):
     def key(result):
         return result.provenance.to_dict()["activities"][-1]["design_fingerprint"]
 
-    plain = select_hrfs(data, library=library)
+    plain = select_hrfs(data, library=library, task_model=PEAK)
     modeled = select_hrfs(data, library=library, task_model=nsd_model())
     assert key(plain) != key(modeled)
     changed = replace_data(
@@ -351,7 +370,7 @@ def test_task_model_changes_selection_identity_and_rt_now_matters(cv_fixture):
     assert key(modeled) != key(
         select_hrfs(changed, library=library, task_model=nsd_model())
     )
-    assert key(plain) == key(select_hrfs(changed, library=library))
+    assert key(plain) == key(select_hrfs(changed, library=library, task_model=PEAK))
 
 
 def test_evaluate_split_with_task_model_returns_named_amplitude_rows(cv_fixture):
@@ -387,7 +406,7 @@ def test_default_evaluation_amplitudes_are_one_row_named_task(cv_fixture):
 
     data, library = cv_fixture
     result = evaluate_hrf_split(
-        data, library=library, train_runs=[0, 2], test_runs=[1, 3]
+        data, library=library, train_runs=[0, 2], test_runs=[1, 3], task_model=PEAK
     )
     assert result.amplitude_names == ("task",)
     assert result.training_amplitudes.shape == (1, data.n_features)
@@ -427,7 +446,7 @@ def test_evaluation_result_rejects_mismatched_amplitude_rows(cv_fixture):
 
     data, library = cv_fixture
     result = evaluate_hrf_split(
-        data, library=library, train_runs=[0, 2], test_runs=[1, 3]
+        data, library=library, train_runs=[0, 2], test_runs=[1, 3], task_model=PEAK
     )
     with pytest.raises(ValueError, match="amplitude"):
         replace(result, amplitude_names=("task", "extra"))
@@ -440,7 +459,9 @@ def test_selection_provenance_records_library_origin(cv_fixture):
     from boldtailor.hrf_selection import select_hrfs
 
     data, library = cv_fixture
-    activity = select_hrfs(data, library=library).provenance.to_dict()["activities"][-1]
+    activity = select_hrfs(data, library=library, task_model=PEAK).provenance.to_dict()[
+        "activities"
+    ][-1]
     assert activity["library"] == dict(library.origin)
     assert activity["library_fingerprint"] == library.fingerprint
 
@@ -467,7 +488,7 @@ def test_selection_flags_each_parameter_edge_of_the_selected_kernel(cv_fixture):
     from boldtailor.hrf_selection import select_hrfs
 
     data, library = cv_fixture
-    selection = select_hrfs(data, library=library)
+    selection = select_hrfs(data, library=library, task_model=PEAK)
     flags = selection.parameter_bound_flags
     expected = _flag_oracle(library, selection.hrf_indices)
     assert expected.any()
@@ -529,7 +550,7 @@ def test_parameter_bound_table_summarizes_the_flags(cv_fixture):
     from boldtailor.hrf_selection import select_hrfs
 
     data, library = cv_fixture
-    selection = select_hrfs(data, library=library)
+    selection = select_hrfs(data, library=library, task_model=PEAK)
     table = selection.parameter_bound_table()
     assert list(table.columns) == ["parameter", "edge", "fraction_flagged"]
     assert len(table) == 12
@@ -556,7 +577,9 @@ def test_evaluate_hrf_split_threads_candidate_batch_size(selected_fixture, monke
     from boldtailor import hrf_selection
 
     data, selection = selected_fixture
-    split = dict(library=selection.library, train_runs=[0, 1], test_runs=[2])
+    split = dict(
+        library=selection.library, train_runs=[0, 1], test_runs=[2], task_model=PEAK
+    )
     default = hrf_selection.evaluate_hrf_split(data, **split)
     batches = []
     original = hrf_selection.signal_statistics
@@ -582,11 +605,13 @@ def test_selection_defaults_to_the_default_library(cv_fixture):
     from boldtailor.hrf_selection import select_hrfs
 
     data, _ = cv_fixture
-    result = select_hrfs(data, library=default_hrf_library(n_samples=8))
+    result = select_hrfs(
+        data, library=default_hrf_library(n_samples=8), task_model=PEAK
+    )
     default = select_hrfs.__kwdefaults__["library"]
     assert default is None
     assert result.library.fingerprint == default_hrf_library(n_samples=8).fingerprint
-    with_default = select_hrfs(data)
+    with_default = select_hrfs(data, task_model=PEAK)
     assert with_default.library.fingerprint == default_hrf_library().fingerprint
     activity = with_default.provenance.to_dict()["activities"][-1]
     assert activity["library"]["kind"] == "default"
@@ -601,7 +626,7 @@ def test_selection_calculation_needs_no_logging_operation(cv_fixture):
     from boldtailor.model import TaskModel
 
     data, library = cv_fixture
-    model = TaskModel()
+    model = TaskModel(event_scaling="peak")
     labels = run_labels_for(data, None)
     runs = prepare_runs(data, library, model)
     before = data.provenance.to_dict()
@@ -609,7 +634,7 @@ def test_selection_calculation_needs_no_logging_operation(cv_fixture):
         data, runs, data.signals, library, labels, None, 32, runs, model
     )
     actual = HrfSelectionResult(**values, provenance=data.provenance)
-    expected = hrf_selection.select_hrfs(data, library=library)
+    expected = hrf_selection.select_hrfs(data, library=library, task_model=PEAK)
     np.testing.assert_array_equal(actual.hrf_indices, expected.hrf_indices)
     np.testing.assert_allclose(actual.cv_r2, expected.cv_r2)
     assert activity["name"] == "hrf_selection"

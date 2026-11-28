@@ -58,19 +58,31 @@ def _check_columns(tables, labels, modulators):
             raise ValueError(f"{label} events lack modulator column(s) {missing}")
 
 
-def detect_task_model(events_tables, modulators=None, labels=None):
+def detect_task_model(
+    events_tables,
+    modulators=None,
+    labels=None,
+    *,
+    event_scaling="time_on_task",
+    reference_duration=None,
+):
     """The task model from event columns, or explicit modulators checked per run.
 
     Detection takes ``response_time`` and a categorical ``trial_type`` with at
     least two levels; unresolved categorical modulators take their levels from
-    every run. ``labels`` name the runs in errors.
+    every run. ``labels`` name the runs in errors. ``event_scaling`` and
+    ``reference_duration`` pass to the TaskModel.
     """
     tables = list(events_tables)
     labels = _run_labels(tables, labels)
     if modulators is None:
         modulators = _automatic(tables, labels)
     _check_columns(tables, labels, modulators)
-    return TaskModel(tuple(_resolved(m, tables, labels) for m in modulators))
+    return TaskModel(
+        tuple(_resolved(m, tables, labels) for m in modulators),
+        event_scaling=event_scaling,
+        reference_duration=reference_duration,
+    )
 
 
 def task_model_notes(events_tables, modulators=None):

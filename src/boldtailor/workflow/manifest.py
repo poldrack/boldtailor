@@ -5,7 +5,7 @@ import numpy as np
 from boldtailor.diagnostics import ONE_SAMPLE_T_NAMES as ACTIVATION_MAP_NAMES
 from boldtailor._regularizers import FRACTIONAL_RIDGE, NORMALIZED_RIDGE
 from boldtailor.fractional_ridge import NORM_BASIS
-from boldtailor.model import HRF_NORMALIZATION
+from boldtailor._hrf_design import event_normalization
 from boldtailor.reliability import CORRELATION_NAMES
 from boldtailor.trial_encoding import encoding_metadata
 from boldtailor.workflow.hrf_maps import reml_record
@@ -272,11 +272,11 @@ def _curve_correlation_metadata(library):
     )
 
 
-def _design_metadata(runs):
+def _design_metadata(runs, task_model):
     return dict(
         noise_model="ols",
         hrf_model="spm_or_selected_per_grayordinate",
-        hrf_normalization=HRF_NORMALIZATION,
+        hrf_normalization=event_normalization(task_model.event_scaling),
         orthogonalization=False,
         retained_scans=[len(r.frame_times) for r in runs],
         trimming="Leading nonsteady volumes removed; original acquisition times and event onsets retained",
@@ -338,7 +338,7 @@ def metadata(
         task_model=task_model.to_dict(),
         task_model_fingerprint=task_model.fingerprint,
         **_model_prose(task_model),
-        **_design_metadata(runs),
+        **_design_metadata(runs, task_model),
         hrf_selection=_selection_description(
             selection_task_model(task_model, include_rt)
         ),

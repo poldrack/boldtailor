@@ -7,7 +7,7 @@ import json
 
 import numpy as np
 
-from boldtailor._run_design import prepare_runs
+from boldtailor._run_design import TRIAL_DESIGN_MODEL, prepare_runs
 from boldtailor.hrf_results import validate_selection
 from boldtailor._hrf_design import HRF_NORMALIZATION
 from boldtailor._constants import OVERSAMPLING
@@ -175,7 +175,7 @@ def fit_selected_hrf_trials(
         assignment = validate_selection(data, selection, feature_signature)
         labels = run_labels_for(data, run_labels)
         trials = _tables(data, labels)
-        runs = prepare_runs(data, selection.library)
+        runs = prepare_runs(data, selection.library, TRIAL_DESIGN_MODEL)
         fits = [
             _fit_run(run, y, selection.hrf_indices, alpha, r, fractions)
             for r, (run, y) in enumerate(zip(runs, data.signals, strict=True))

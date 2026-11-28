@@ -4,6 +4,8 @@ from dataclasses import fields, replace
 import sys
 import numpy as np
 import pytest
+
+from tests.oracles import PEAK
 from nilearn.glm.first_level import compute_regressor
 
 from boldtailor.data import from_arrays
@@ -150,7 +152,9 @@ def test_canonical_only_matches_legacy_including_per_run_constant(selected_fixtu
     data = from_arrays(
         ys, data.events, frame_times=data.frame_times, confounds=data.confounds
     )
-    selection = select_hrfs(data, library=HrfLibrary.from_parameters([]))
+    selection = select_hrfs(
+        data, library=HrfLibrary.from_parameters([]), task_model=PEAK
+    )
     for alpha in [0.0, 0.1]:
         actual = fit_selected_hrfs(data, hrf_selection=selection, ridge_alpha=alpha)
         legacy = fit_single_trials(data, ridge_alpha=alpha)
@@ -205,7 +209,7 @@ def test_selected_design_rebuilds_the_fitted_matrix_on_demand(selected_fixture):
     result = fit_selected_hrfs(
         data, hrf_selection=selection, feature_signature="ordered-axis"
     )
-    run = prepare_runs(data, selection.library)[0]
+    run = prepare_runs(data, selection.library, task_model=PEAK)[0]
     expected = np.column_stack([run.trial_matrix(1), run.nuisance])
     np.testing.assert_array_equal(result.design.rebuild_matrix(0, 1), expected)
     assert not hasattr(result.design, "matrices")
@@ -281,7 +285,7 @@ def test_fit_run_returns_a_named_group_run_fit(selected_fixture):
     from boldtailor.hrf_selection import prepare_runs
 
     data, selection = selected_fixture
-    runs = prepare_runs(data, selection.library)
+    runs = prepare_runs(data, selection.library, task_model=PEAK)
     ids = selection.hrf_indices
     fit = module._fit_run(runs[0], data.signals[0], ids, 0.0, 0)
     assert type(fit) is module.GroupRunFit

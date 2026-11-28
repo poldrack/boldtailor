@@ -1,10 +1,12 @@
 """One identified HRF per convolution; bases are never orthogonalized.
 
-Kernels are stored at unit peak, and every event's amplitude is scaled so its
-predicted response peaks at one. Nilearn's convolution does not multiply by
-the sampling step, so without the event scale a beta would depend on TR,
-oversampling, and duration. A beta is the peak BOLD response to that
-presentation in signal units.
+Kernels are stored at unit peak. Nilearn's convolution does not multiply by
+the sampling step, so every event amplitude is scaled to make betas
+independent of TR and oversampling. Under time-on-task scaling (the default for
+condition columns) one constant per HRF makes an event of the reference
+duration peak at one, so longer events give larger responses and a beta is the
+peak BOLD response to a reference-duration event. Under peak scaling (always
+used for single-trial columns) each event's own response peaks at one.
 """
 
 import hashlib
@@ -23,6 +25,7 @@ from boldtailor._design_inputs import validate_events, validate_onsets
 from boldtailor.hrf_library import CANONICAL_PARAMETERS, HrfCandidate, peak_normalized
 
 HRF_NORMALIZATION = "peak_one_event_response"
+TIME_ON_TASK_NORMALIZATION = "peak_one_reference_event"
 _CANONICAL = HrfCandidate(0, "spm", CANONICAL_PARAMETERS)
 _UNIDENTIFIED = "hrf must be 'spm', 'glover', or an identified HrfCandidate"
 
@@ -127,16 +130,49 @@ def event_response_scales(
     return _count_scales(kernel, counts)
 
 
+def event_normalization(event_scaling):
+    """Provenance name of the event normalization for a scaling mode."""
+    if event_scaling == "peak":
+        return HRF_NORMALIZATION
+    return TIME_ON_TASK_NORMALIZATION
+
+
+def reference_count(reference_duration, frame_times, oversampling=OVERSAMPLING):
+    """Oversampled samples of a reference boxcar starting on Nilearn's grid."""
+    step = frame_tr(frame_times) / oversampling
+    return max(1, int(np.ceil(reference_duration / step - 1e-9)))
+
+
+def reference_scale(kernel_fn, reference_duration, frame_times, oversampling):
+    """One amplitude for every event: a reference-duration event peaks at one."""
+    kernel = kernel_fn(frame_tr(frame_times), oversampling)
+    count = reference_count(reference_duration, frame_times, oversampling)
+    return 1 / boxcar_response_peak(kernel, count)
+
+
 def frame_tr(frame_times):
     """Nilearn's kernel TR: the minimal frame spacing."""
     return float(np.min(np.diff(np.asarray(frame_times, dtype=float))))
 
 
-def scale_event_amplitudes(events, kernel_fn, frame_times, oversampling, min_onset):
-    """Events with modulation scaled so each response peaks at one."""
-    scales = event_response_scales(
-        kernel_fn, events.onset, events.duration, frame_times, oversampling, min_onset
-    )
+def scale_event_amplitudes(
+    events, kernel_fn, frame_times, oversampling, min_onset, reference_duration=None
+):
+    """Events with modulation scaled by the reference scale (time on task), or,
+    when ``reference_duration`` is None, so each response peaks at one."""
+    if reference_duration is not None:
+        scales = reference_scale(
+            kernel_fn, reference_duration, frame_times, oversampling
+        )
+    else:
+        scales = event_response_scales(
+            kernel_fn,
+            events.onset,
+            events.duration,
+            frame_times,
+            oversampling,
+            min_onset,
+        )
     modulation = events["modulation"] if "modulation" in events else 1.0
     return events.assign(modulation=modulation * scales)
 

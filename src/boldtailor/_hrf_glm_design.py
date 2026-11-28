@@ -15,6 +15,7 @@ from boldtailor.design import (
     compile_designs,
     compile_nuisance_designs,
     kernel_task_columns,
+    model_reference_duration,
     select_modeled_events,
     validate_design_matrix,
 )
@@ -31,20 +32,30 @@ def compile_group_designs(data, model, selection):
         matrices = tuple(compiled.matrix for compiled in reference)
         preflight_contrasts(matrices, model.contrasts)
         validate_designs(matrices)
+    reference = selected_reference_duration(model, events)
     for cid in ids:
         candidate = selection.library.candidates[cid]
         for run, (e, t, n) in enumerate(
             zip(events, data.frame_times, nuisance, strict=True)
         ):
-            groups[run, int(cid)] = compile_group_design(e, t, n, candidate, model, run)
+            groups[run, int(cid)] = compile_group_design(
+                e, t, n, candidate, model, run, reference
+            )
     return groups, nuisance
 
 
-def compile_group_design(events, times, nuisance, candidate, model, run):
+def selected_reference_duration(model, events):
+    """Every selected candidate is a package kernel, so scaling always applies."""
+    return model_reference_duration(model, events, hrf="spm")
+
+
+def compile_group_design(events, times, nuisance, candidate, model, run, reference):
     """One run's design for one candidate HRF, with semantic column names."""
     if model.task_model is not None:
-        return _task_model_design(events, times, nuisance, candidate, model, run)
-    return _custom_design(events, times, nuisance, candidate, model, run)
+        return _task_model_design(
+            events, times, nuisance, candidate, model, run, reference
+        )
+    return _custom_design(events, times, nuisance, candidate, model, run, reference)
 
 
 @dataclass(frozen=True)
@@ -68,6 +79,7 @@ class GroupDesignRecipe:
             self.candidates[hrf_id],
             self.model,
             run,
+            selected_reference_duration(self.model, self.events),
         )
         return compiled.matrix
 
@@ -84,7 +96,7 @@ def group_design_builder(data, model, selection, nuisance, keys):
     )
 
 
-def _task_model_design(events, times, nuisance, candidate, model, run):
+def _task_model_design(events, times, nuisance, candidate, model, run, reference):
     modeled, excluded, cutoff = select_modeled_events(
         events, times, model.min_onset, run
     )
@@ -96,17 +108,20 @@ def _task_model_design(events, times, nuisance, candidate, model, run):
         run=run,
         min_onset=model.min_onset,
         oversampling=model.oversampling,
+        reference_duration=reference,
     )
     matrix = pd.concat([task, nuisance.matrix], axis=1)
     validate_design_matrix(matrix, run)
     return CompiledDesign(matrix, excluded, cutoff)
 
 
-def _custom_design(events, times, nuisance, candidate, model, run):
+def _custom_design(events, times, nuisance, candidate, model, run, reference):
     modeled, excluded, cutoff = select_modeled_events(
         events, times, model.min_onset, run
     )
-    task = kernel_task_columns(times, modeled, hrf_model(candidate), model, run)
+    task = kernel_task_columns(
+        times, modeled, hrf_model(candidate), model, run, reference
+    )
     matrix = pd.concat([task, nuisance.matrix], axis=1)
     validate_design_matrix(matrix, run)
     return CompiledDesign(matrix, excluded, cutoff)

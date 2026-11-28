@@ -357,8 +357,10 @@ def test_full_workflow_export_with_rt_is_not_imported_when_rt_is_off(
     assert np.isfinite(result[0].maps[0, :3]).all()
 
 
-def test_cache_request_records_peak_hrf_normalization(session_data, library, tmp_path):
-    """Verify cache request records peak HRF normalization."""
+def test_cache_request_records_time_on_task_hrf_normalization(
+    session_data, library, tmp_path
+):
+    """Verify cache request records the default time-on-task HRF normalization."""
     result = run_sessions(session_data, tmp_path / "out", library, sessions_limit=1)
     metadata = json.loads(result[0].cache_path.read_text())
-    assert metadata["request"]["hrf_normalization"] == "peak_one_event_response"
+    assert metadata["request"]["hrf_normalization"] == "peak_one_reference_event"

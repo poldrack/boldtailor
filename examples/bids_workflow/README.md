@@ -538,11 +538,13 @@ scale.
 ## How optimized HRFs are selected
 
 The expanded library has 649 candidates: canonical SPM plus 648 double-gamma
-HRFs varying in delay, dispersion, undershoot, and onset. Every event's predicted response is scaled to a peak of one (kernels are
-also stored at unit peak). A beta is therefore the peak BOLD response to that
-presentation in signal units, independent of TR, oversampling, and event
-duration, and comparable across grayordinates with different selected HRFs.
-This matches GLMsingle's convention. Nilearn derivative and FIR bases and
+HRFs varying in delay, dispersion, undershoot, and onset. Kernels are stored
+at unit peak, and condition columns use time-on-task scaling: one amplitude per
+HRF makes an event of the reference duration (here NSD's shared 3-second image
+duration) peak at one. A beta is therefore the peak BOLD response to a
+presentation in signal units, independent of TR and oversampling, and
+comparable across grayordinates with different selected HRFs. With one shared
+duration this matches GLMsingle's convention. Nilearn derivative and FIR bases and
 user-supplied kernels are passed to Nilearn unchanged and keep its
 sum-to-one scaling. Canonical and optimized betas therefore share a scale. Selection predicts each held-out run's task-model response
 (task with uncentered RT and trial-type modulators) from the other runs; final beta estimation allows every trial its own amplitude.

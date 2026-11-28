@@ -4,6 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests.oracles import PEAK
+
 from boldtailor.fractional_ridge import score_fraction_candidates
 from boldtailor.ridge_selection import score_ridge_candidates
 
@@ -143,7 +145,11 @@ def _selected_instances(selected_fixture):
     return {
         "HrfSelectionResult": lambda: selection,
         "HrfEvaluationResult": lambda: evaluate_hrf_split(
-            data, library=selection.library, train_runs=[0, 1], test_runs=[2]
+            data,
+            library=selection.library,
+            train_runs=[0, 1],
+            test_runs=[2],
+            task_model=PEAK,
         ),
         "SingleTrialResult": lambda: fit_single_trials(data),
         "SharedTrialDesign": lambda: fit_single_trials(data).design,

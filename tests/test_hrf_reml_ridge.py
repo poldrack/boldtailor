@@ -18,7 +18,9 @@ def test_reml_ridge_folds_use_only_training_runs(planted_reml_hrfs, fractional):
     data, library = planted_reml_hrfs
     data = subset_runs(data, [0, 1])
     predictors = [e[["response_time"]] for e in data.events]
-    task = TaskModel((Modulator("response_time", missing="indicator"),))
+    task = TaskModel(
+        (Modulator("response_time", missing="indicator"),), event_scaling="peak"
+    )
     options = RemlHrfOptions(rho=0.15)
     scorer = score_fraction_candidates if fractional else score_ridge_candidates
     grid = dict(fractions=[0.5, 1.0]) if fractional else dict(alphas=[0.0, 1.0])

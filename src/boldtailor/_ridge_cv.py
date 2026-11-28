@@ -8,7 +8,7 @@ import json
 import numpy as np
 
 from boldtailor._fit_lifecycle import finish_fit, fit_operation
-from boldtailor._run_design import prepare_runs
+from boldtailor._run_design import TRIAL_DESIGN_MODEL, prepare_runs
 from boldtailor.data import subset_runs
 from boldtailor._single_trial_design import compile_trial_run
 from boldtailor._regularizers import NORMALIZED_RIDGE, Regularizer
@@ -271,7 +271,11 @@ def score_candidates(
         designs = _fold_designs(predictors, [len(t[0]) for t in tables], encoding_mode)
         scoring = _Scoring(
             tables=tables,
-            prepared=None if library is None else prepare_runs(data, library),
+            prepared=(
+                None
+                if library is None
+                else prepare_runs(data, library, TRIAL_DESIGN_MODEL)
+            ),
             library=library,
             labels=run_labels_for(data, run_labels),
             signature=feature_signature,

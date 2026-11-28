@@ -13,7 +13,12 @@ def test_default_task_model_is_task_only():
     model = TaskModel()
     assert model.regressor_names == ("task",)
     assert model.profiled_names == ()
-    assert model.to_dict() == {"regressors": ["task"], "modulators": []}
+    assert model.to_dict() == {
+        "regressors": ["task"],
+        "modulators": [],
+        "event_scaling": "time_on_task",
+        "reference_duration": None,
+    }
     assert model == TaskModel(())
     assert hash(model) == hash(TaskModel())
 
@@ -34,6 +39,8 @@ def test_nsd_task_model_names_and_dict():
             {"column": "response_time", "missing": "indicator", "kind": "numeric"},
             {"column": "trial_type", "missing": "error", "kind": "numeric"},
         ],
+        "event_scaling": "time_on_task",
+        "reference_duration": None,
     }
 
 

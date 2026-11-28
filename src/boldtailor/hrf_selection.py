@@ -14,7 +14,7 @@ from boldtailor._hrf_cv import (
     prediction_loss,
 )
 from boldtailor._run_design import prepare_runs  # documented as importable here
-from boldtailor._hrf_design import HRF_NORMALIZATION
+from boldtailor._hrf_design import event_normalization
 from boldtailor._constants import MIN_ONSET, OVERSAMPLING
 from boldtailor._scalars import is_integer
 from boldtailor.data import (
@@ -62,7 +62,9 @@ def _activity(runs, library, labels, signature, task_model, name, **extra):
         profiled_columns="fit in-sample per run with the candidate kernel; see user guide",
         score="nuisance_adjusted_task_model_prediction_r2",
         beta_units="native_signal",
-        hrf_normalization=HRF_NORMALIZATION,
+        hrf_normalization=event_normalization(task_model.event_scaling),
+        event_scaling=task_model.event_scaling,
+        reference_duration=runs[0].reference_duration,
         oversampling=OVERSAMPLING,
         min_onset=MIN_ONSET,
         nuisance="conditional_projection_of_confounds_and_profiled_task_columns_per_run",

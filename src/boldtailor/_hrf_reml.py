@@ -6,10 +6,11 @@ import numpy as np
 import pandas as pd
 
 from boldtailor._run_design import prepare_runs
+from boldtailor._task_design import resolve_reference_duration
 from boldtailor._single_trial_design import compile_trial_run
 from boldtailor.reml import RemlGroup, fit_reml, select_random_effects_design
 from boldtailor.hrf_results import RemlHrfDiagnostics, hrf_assignment_fingerprint
-from boldtailor._hrf_design import HRF_NORMALIZATION
+from boldtailor._hrf_design import HRF_NORMALIZATION, event_normalization
 from boldtailor._constants import MIN_ONSET, OVERSAMPLING
 
 
@@ -43,12 +44,20 @@ def iter_trial_designs(data, library, candidate_ids, labels):
 
 
 def _reference_task_columns(run, reference_id):
-    """Aggregate unit-peak trial columns with the shared task-model amplitudes."""
+    """Task-model columns for the reference HRF, with the model's event scaling.
+
+    Peak scaling aggregates the unit-peak trial columns with the task-model
+    amplitudes; time-on-task scaling (and duration modulators, whose events
+    differ from the trials) uses the task design itself.
+    """
+    names = list(dict.fromkeys(run.expanded.trial_type))
+    if run.reference_duration is not None:
+        return run.task_design(reference_id)[names].to_numpy()
     expanded = run.expanded
     weights = np.column_stack(
         [
             expanded.loc[expanded.trial_type == name, "modulation"].to_numpy()
-            for name in dict.fromkeys(expanded.trial_type)
+            for name in names
         ]
     )
     return run.trial_matrix(reference_id) @ weights
@@ -60,7 +69,15 @@ def _array_fingerprint(values):
 
 
 def _reml_activity(
-    groups, library, labels, signature, task_model, options, ids, selected
+    groups,
+    library,
+    labels,
+    signature,
+    task_model,
+    options,
+    ids,
+    selected,
+    reference_duration,
 ):
     """Describe the fixed statistical model independently of execution settings."""
     fixed = [_array_fingerprint(g.fixed_design) for g in groups]
@@ -86,6 +103,9 @@ def _reml_activity(
         random_effects="independent_zero_mean_trial_coefficients",
         variance_pooling="per_feature_shared_across_runs",
         hrf_normalization=HRF_NORMALIZATION,
+        fixed_mean_normalization=event_normalization(task_model.event_scaling),
+        event_scaling=task_model.event_scaling,
+        reference_duration=reference_duration,
         beta_units="native_signal",
         min_onset=MIN_ONSET,
         oversampling=OVERSAMPLING,
@@ -143,6 +163,14 @@ def select_reml_hrfs(data, library, labels, signature, task_model, options):
         task_model=task_model,
     )
     activity = _reml_activity(
-        groups, library, labels, signature, task_model, options, ids, selected
+        groups,
+        library,
+        labels,
+        signature,
+        task_model,
+        options,
+        ids,
+        selected,
+        resolve_reference_duration(task_model, data.events),
     )
     return values, activity

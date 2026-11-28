@@ -15,6 +15,8 @@ import re
 
 import numpy as np
 import pytest
+
+from tests.oracles import PEAK
 from scipy.linalg import block_diag
 
 from boldtailor.denoising import (
@@ -38,12 +40,15 @@ from boldtailor.model import Modulator, TaskModel
 from tests.denoising_fixtures import _trial_responses, make_denoising_fixture
 
 COUNTS = (0, 1, 2, 4)
-MISSING_RT = TaskModel((Modulator("response_time", missing="indicator"),))
+MISSING_RT = TaskModel(
+    (Modulator("response_time", missing="indicator"),), event_scaling="peak"
+)
 CATEGORICAL = TaskModel(
     (
         Modulator("response_time"),
         Modulator("cond", kind="categorical", levels=("a", "b"), missing="indicator"),
-    )
+    ),
+    event_scaling="peak",
 )
 CV_LABELS = ("a1", "b2", "c3", "d4")
 
@@ -110,7 +115,7 @@ VARIANTS = ("rt", "missing_rt", "categorical", "collinear")
 def frozen_inputs(data, model, library, threshold="auto"):
     """Full-data HRFs, masks, and pool PCs, as select_denoising builds them."""
     selection = select_hrfs(data, library=library, task_model=model)
-    statistic = onoff_r2(data, library)
+    statistic = onoff_r2(data, library, task_model=PEAK)
     masks = pool_masks(statistic, threshold, hrf_indices=selection.hrf_indices)
     return selection, masks, analysis_components(data, masks.pool)
 

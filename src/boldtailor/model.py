@@ -10,7 +10,7 @@ from types import MappingProxyType
 import numpy as np
 
 from boldtailor._fit_diagnostics import DIAGNOSTIC_NOISE_MODEL
-from boldtailor._hrf_design import HRF_NORMALIZATION
+from boldtailor._hrf_design import HRF_NORMALIZATION, event_normalization
 from boldtailor._constants import MIN_ONSET, OVERSAMPLING
 from boldtailor._scalars import is_boolean, is_integer, is_real  # public
 
@@ -22,7 +22,8 @@ _RESERVED_TASK_COLUMNS = frozenset({"task", "constant", "onset", "duration"})
 _MISSING_POLICIES = ("error", "indicator")
 
 
-_KINDS = ("numeric", "categorical")
+_KINDS = ("numeric", "categorical", "duration")
+EVENT_SCALINGS = ("time_on_task", "peak")
 _MISSING_TEXT = frozenset({"", "n/a", "nan"})
 
 
@@ -75,6 +76,8 @@ class Modulator:
     Numeric modulators enter uncentered, so the task regressor is the response
     at modulator value zero. Categorical modulators add one 0/1 indicator per
     non-reference level, so the task regressor is the reference-level response.
+    Duration modulators add one column of unit-height events lasting the
+    column's value (for example RT), alongside the task events.
     """
 
     __slots__ = ("_column", "_missing", "_kind", "_levels", "_reference")
@@ -91,8 +94,10 @@ class Modulator:
         if missing not in _MISSING_POLICIES:
             raise ValueError("modulator missing policy must be 'error' or 'indicator'")
         if kind not in _KINDS:
-            raise ValueError("modulator kind must be 'numeric' or 'categorical'")
-        if kind == "numeric":
+            raise ValueError(
+                "modulator kind must be 'numeric', 'categorical', or 'duration'"
+            )
+        if kind != "categorical":
             if levels is not None or reference is not None:
                 raise ValueError(
                     "levels and reference apply only to categorical modulators"
@@ -172,7 +177,7 @@ class Modulator:
 
     @property
     def resolved(self) -> bool:
-        return self._kind == "numeric" or self._levels is not None
+        return self._kind != "categorical" or self._levels is not None
 
     def with_levels(self, values) -> Modulator:
         return self.replace(levels=tuple(values))
@@ -181,6 +186,8 @@ class Modulator:
     def regressor_names(self) -> tuple[str, ...]:
         if self._kind == "numeric":
             return (self._column,)
+        if self._kind == "duration":
+            return (f"{self._column}_duration",)
         if self._levels is None:
             raise ValueError(
                 f"categorical modulator {self._column!r} has no levels yet"
@@ -234,11 +241,23 @@ def _resolve_levels(
 
 
 class TaskModel:
-    """Task regressor plus modulators; the default is the task regressor alone."""
+    """Task regressor plus modulators; the default is the task regressor alone.
 
-    __slots__ = ("_modulators",)
+    ``event_scaling="time_on_task"`` (default) scales every event by one
+    constant per HRF, chosen so an event lasting ``reference_duration`` peaks at
+    one; longer events give proportionally larger responses. Without a
+    reference, all task events must share one duration, which becomes the
+    reference. ``"peak"`` scales each event to its own unit peak instead.
+    """
 
-    def __init__(self, modulators: Sequence[Modulator] = ()) -> None:
+    __slots__ = ("_modulators", "_event_scaling", "_reference_duration")
+
+    def __init__(
+        self,
+        modulators: Sequence[Modulator] = (),
+        event_scaling: str = "time_on_task",
+        reference_duration: float | None = None,
+    ) -> None:
         resolved = tuple(modulators)
         if any(not isinstance(m, Modulator) for m in resolved):
             raise ValueError("task model modulators must be Modulator instances")
@@ -250,14 +269,34 @@ class TaskModel:
         names = [n for m in resolved for n in m.regressor_names]
         if len(set(names)) != len(names) or "task" in names:
             raise ValueError("task-model regressor names must be unique")
+        reference = validate_event_scaling(event_scaling, reference_duration)
+        if event_scaling == "peak" and any(m.kind == "duration" for m in resolved):
+            raise ValueError("duration modulators require event_scaling='time_on_task'")
         self._modulators = resolved
+        self._event_scaling = event_scaling
+        self._reference_duration = reference
 
     @property
     def modulators(self) -> tuple[Modulator, ...]:
         return self._modulators
 
+    @property
+    def event_scaling(self) -> str:
+        return self._event_scaling
+
+    @property
+    def reference_duration(self) -> float | None:
+        return self._reference_duration
+
+    def _settings(self) -> tuple[object, ...]:
+        return (self._modulators, self._event_scaling, self._reference_duration)
+
     def replace(self, **changes: object) -> TaskModel:
-        values: dict[str, object] = {"modulators": self._modulators}
+        values: dict[str, object] = {
+            "modulators": self._modulators,
+            "event_scaling": self._event_scaling,
+            "reference_duration": self._reference_duration,
+        }
         unknown = set(changes) - set(values)
         if unknown:
             raise TypeError(f"unexpected TaskModel fields: {sorted(unknown)}")
@@ -267,13 +306,17 @@ class TaskModel:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, TaskModel):
             return NotImplemented
-        return self._modulators == other._modulators
+        return self._settings() == other._settings()
 
     def __hash__(self) -> int:
-        return hash(self._modulators)
+        return hash(self._settings())
 
     def __repr__(self) -> str:
-        return f"TaskModel(modulators={self._modulators!r})"
+        return (
+            f"TaskModel(modulators={self._modulators!r}, "
+            f"event_scaling={self._event_scaling!r}, "
+            f"reference_duration={self._reference_duration!r})"
+        )
 
     @property
     def regressor_names(self) -> tuple[str, ...]:
@@ -289,6 +332,8 @@ class TaskModel:
         return {
             "regressors": list(self.regressor_names),
             "modulators": [m.to_dict() for m in self._modulators],
+            "event_scaling": self._event_scaling,
+            "reference_duration": self._reference_duration,
         }
 
     @property
@@ -296,10 +341,33 @@ class TaskModel:
         return sha256(json.dumps(self.to_dict(), sort_keys=True).encode()).hexdigest()
 
     def is_subset_of(self, other: TaskModel) -> bool:
-        """True when every modulator here appears unchanged in the other model."""
+        """True when every modulator here appears unchanged in the other model
+        and both scale events identically."""
         if not isinstance(other, TaskModel):
             raise ValueError("is_subset_of expects a TaskModel")
-        return set(self._modulators) <= set(other._modulators)
+        return set(self._modulators) <= set(other._modulators) and (
+            self._event_scaling,
+            self._reference_duration,
+        ) == (other._event_scaling, other._reference_duration)
+
+
+def validate_event_scaling(
+    event_scaling: object, reference_duration: object
+) -> float | None:
+    """Check a scaling mode and reference; return the reference as a float."""
+    if event_scaling not in EVENT_SCALINGS:
+        raise ValueError("event_scaling must be 'time_on_task' or 'peak'")
+    if reference_duration is None:
+        return None
+    if (
+        not is_real(reference_duration)
+        or not np.isfinite(reference_duration)
+        or reference_duration <= 0
+    ):
+        raise ValueError("reference_duration must be positive and finite, or None")
+    if event_scaling != "time_on_task":
+        raise ValueError("reference_duration requires event_scaling='time_on_task'")
+    return float(reference_duration)
 
 
 def _validate_modulator_column(column: object) -> None:
@@ -321,6 +389,8 @@ class ModelSpec:
         "_min_onset",
         "_noise_model",
         "_task_model",
+        "_event_scaling",
+        "_reference_duration",
         "_contrast_names",
     )
 
@@ -336,11 +406,16 @@ class ModelSpec:
         min_onset: float = MIN_ONSET,
         noise_model: str = "ar1",
         task_model: TaskModel | None = None,
+        event_scaling: str | None = None,
+        reference_duration: float | None = None,
     ) -> None:
         normalized = prepare_contrasts(contrasts)
         selected_confounds = _prepare_confound_names(confounds)
         validate_noise_model(noise_model)
         _validate_task_model(task_model, hrf_model)
+        reference_duration = _validate_spec_scaling(
+            task_model, event_scaling, reference_duration
+        )
         _validate_design_options(high_pass, drift_order, oversampling, min_onset)
         self._contrasts: Mapping[str, ContrastValue] = MappingProxyType(normalized)
         self._confounds = selected_confounds
@@ -353,6 +428,8 @@ class ModelSpec:
         self._min_onset = min_onset
         self._noise_model = noise_model
         self._task_model = task_model
+        self._event_scaling = event_scaling
+        self._reference_duration = reference_duration
         self._contrast_names = tuple(normalized)
 
     @property
@@ -396,6 +473,19 @@ class ModelSpec:
         return self._task_model
 
     @property
+    def event_scaling(self) -> str:
+        """The task model's scaling, else this spec's (default time-on-task)."""
+        if self._task_model is not None:
+            return self._task_model.event_scaling
+        return "time_on_task" if self._event_scaling is None else self._event_scaling
+
+    @property
+    def reference_duration(self) -> float | None:
+        if self._task_model is not None:
+            return self._task_model.reference_duration
+        return self._reference_duration
+
+    @property
     def contrast_names(self) -> tuple[str, ...]:
         return self._contrast_names
 
@@ -411,6 +501,8 @@ class ModelSpec:
             "min_onset": self._min_onset,
             "noise_model": self._noise_model,
             "task_model": self._task_model,
+            "event_scaling": self._event_scaling,
+            "reference_duration": self._reference_duration,
         }
         unknown = set(changes) - set(values)
         if unknown:
@@ -432,6 +524,8 @@ class ModelSpec:
             and self._min_onset == other._min_onset
             and self._noise_model == other._noise_model
             and self._task_model == other._task_model
+            and self._event_scaling == other._event_scaling
+            and self._reference_duration == other._reference_duration
         )
 
     def __repr__(self) -> str:
@@ -440,7 +534,9 @@ class ModelSpec:
             f"hrf_model={self._hrf_model!r}, drift_model={self._drift_model!r}, "
             f"high_pass={self._high_pass!r}, drift_order={self._drift_order!r}, "
             f"oversampling={self._oversampling!r}, min_onset={self._min_onset!r}, "
-            f"noise_model={self._noise_model!r}, task_model={self._task_model!r})"
+            f"noise_model={self._noise_model!r}, task_model={self._task_model!r}, "
+            f"event_scaling={self._event_scaling!r}, "
+            f"reference_duration={self._reference_duration!r})"
         )
 
 
@@ -535,6 +631,20 @@ def _validate_task_model(task_model: object, hrf_model: HRFModel) -> None:
         raise ValueError("task_model requires hrf_model 'spm' or 'glover'")
 
 
+def _validate_spec_scaling(
+    task_model: TaskModel | None, event_scaling: object, reference_duration: object
+) -> float | None:
+    if task_model is not None:
+        if event_scaling is not None or reference_duration is not None:
+            raise ValueError(
+                "set event_scaling and reference_duration on the TaskModel "
+                "when ModelSpec has a task_model"
+            )
+        return None
+    mode = "time_on_task" if event_scaling is None else event_scaling
+    return validate_event_scaling(mode, reference_duration)
+
+
 def _validate_design_options(
     high_pass: float,
     drift_order: int,
@@ -581,7 +691,9 @@ def model_identity(model: ModelSpec, *, hrf_model: object = "keep") -> ModelIden
         else hrf_model
     )
     serialized, callable_warnings = _serialize_hrf(value)
-    activity = _identity_activity(model, serialized, _hrf_normalization(value))
+    activity = _identity_activity(
+        model, serialized, _hrf_normalization(value, model.event_scaling)
+    )
     fingerprint = None if callable_warnings else activity.copy()
     return ModelIdentity(activity, fingerprint, callable_warnings)
 
@@ -602,18 +714,22 @@ def _identity_activity(
     }
     if normalization is not None:
         activity["hrf_normalization"] = normalization
+    if normalization is not None or model.task_model is not None:
+        # Event scaling applies only to package kernels.
+        activity["event_scaling"] = model.event_scaling
+        activity["reference_duration"] = model.reference_duration
     if model.task_model is not None:
         activity["task_model"] = model.task_model.to_dict()
         activity["task_model_fingerprint"] = model.task_model.fingerprint
     return activity
 
 
-def _hrf_normalization(value: object) -> str | None:
-    """Peak-one for named canonical shapes; Nilearn's sum-one for its
-    canonical derivative bases; nothing for FIR and user-supplied kernels,
-    which are used exactly as given."""
+def _hrf_normalization(value: object, event_scaling: str) -> str | None:
+    """Peak-one events (per event or per reference event) for named canonical
+    shapes; Nilearn's sum-one for its canonical derivative bases; nothing for
+    FIR and user-supplied kernels, which are used exactly as given."""
     if value in ("spm", "glover"):
-        return HRF_NORMALIZATION
+        return event_normalization(event_scaling)
     if isinstance(value, str) and value != "fir":
         return "nilearn_sum_one"
     return None

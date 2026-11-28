@@ -1,6 +1,8 @@
 import numpy as np
 import pandas as pd
 import pytest
+
+from tests.oracles import PEAK
 from nilearn.glm.first_level import compute_regressor
 
 from boldtailor._single_trial_design import compile_trial_run
@@ -146,7 +148,9 @@ def selected_fixture(two_candidate_library):
         confounds.append(n)
         signals.append(y)
     data = from_arrays(signals, events, frame_times=times, confounds=confounds)
-    selection = select_hrfs(data, library=library, feature_signature="ordered-axis")
+    selection = select_hrfs(
+        data, library=library, feature_signature="ordered-axis", task_model=PEAK
+    )
     np.testing.assert_array_equal(selection.hrf_indices, [1, 0, 1, 2, -1])
     return data, selection
 
@@ -219,6 +223,7 @@ def single_run_problem():
         contrasts={"face_gt_house": {"face": 1.0, "house": -1.0}},
         drift_model=None,
         noise_model="ols",
+        event_scaling="peak",
     )
     return signals, events, design, model
 
@@ -234,6 +239,7 @@ def hrf_glm_problem(two_candidate_library):
         oversampling=20,
         min_onset=-10,
         noise_model="ols",
+        event_scaling="peak",
     )
     events, times, confounds, training, signals, designs = [], [], [], [], [], {}
     rng = np.random.default_rng(734)
@@ -285,7 +291,9 @@ def hrf_glm_problem(two_candidate_library):
         frame_times=times,
         confounds=[n[["motion"]] for n in confounds],
     )
-    selection = select_hrfs(training_data, library=library, feature_signature="axis-v1")
+    selection = select_hrfs(
+        training_data, library=library, feature_signature="axis-v1", task_model=PEAK
+    )
     np.testing.assert_array_equal(selection.hrf_indices, [*ids, -1])
     data = from_arrays(
         signals,

@@ -115,7 +115,9 @@ def test_model_spec_inherits_or_sets_scaling_but_never_both():
         2.0,
     )
     with pytest.raises(ValueError, match="TaskModel"):
-        ModelSpec(contrasts, hrf_model="spm", task_model=task_model, event_scaling="peak")
+        ModelSpec(
+            contrasts, hrf_model="spm", task_model=task_model, event_scaling="peak"
+        )
     assert plain != ModelSpec(contrasts)
     assert plain.replace(event_scaling=None) == ModelSpec(contrasts)
 
@@ -229,18 +231,22 @@ def test_duration_modulator_missing_values_follow_the_policy(rt_events):
 
     missing = rt_events.assign(response_time=[0.6, np.nan, 1.1, 2.7, 0.8, 1.5, 2.2])
     with pytest.raises(ValueError, match="response_time"):
-        expand_events(missing, TaskModel((Modulator("response_time", kind="duration"),)))
+        expand_events(
+            missing, TaskModel((Modulator("response_time", kind="duration"),))
+        )
     model = TaskModel((Modulator("response_time", "indicator", kind="duration"),))
     expanded = expand_events(missing, model)
     rows = expanded.loc[expanded.trial_type == "response_time_duration"]
     np.testing.assert_array_equal(rows.modulation, [1, 0, 1, 1, 1, 1, 1])
-    assert np.isfinite(rows.duration).all()
+    np.testing.assert_array_equal(rows.duration, [0.6, 3.0, 1.1, 2.7, 0.8, 1.5, 2.2])
     indicator = expanded.loc[expanded.trial_type == "missing_response_time"]
     np.testing.assert_array_equal(indicator.modulation, [0, 1, 0, 0, 0, 0, 0])
     np.testing.assert_array_equal(indicator.duration, missing.duration)
     negative = rt_events.assign(response_time=-rt_events.response_time)
     with pytest.raises(ValueError, match="nonnegative"):
-        expand_events(negative, TaskModel((Modulator("response_time", kind="duration"),)))
+        expand_events(
+            negative, TaskModel((Modulator("response_time", kind="duration"),))
+        )
 
 
 # ---- consumers ------------------------------------------------------------------
@@ -345,7 +351,9 @@ def test_plain_condition_designs_honor_model_spec_scaling(rt_events):
     from boldtailor.design import compile_designs
 
     runs = [
-        e.assign(trial_type=np.where(e.trial_type == 1, "b", "a"))
+        e.assign(trial_type=np.where(e.trial_type == 1, "b", "a")).drop(
+            columns="response_time"
+        )
         for e in _rt_runs(rt_events, 0.05)
     ]
     data = _runs(runs, lambda e: np.zeros(len(TIMES)))
@@ -390,4 +398,22 @@ def test_single_trial_columns_keep_per_trial_peaks(rt_events):
     fine = np.arange(0.0, 200.0, 0.1)
     events = rt_events.assign(duration=rt_events.response_time)
     columns = trial_regressors(events, fine, LIBRARY.candidates[1])
-    np.testing.assert_allclose(columns.max(axis=0), 1.0, atol=5e-4)
+    # Oversampled responses peak at exactly one; 0.1 s frames can miss the
+    # peak by up to ~1e-3.
+    np.testing.assert_allclose(columns.max(axis=0), 1.0, atol=1e-3)
+
+
+def test_duration_modulator_with_missing_values_builds_columns_quietly(rt_events):
+    """Missing durations compile without zero-duration events or warnings."""
+    from boldtailor._hrf_design import hrf_model
+    from boldtailor._task_design import expand_events, task_columns
+
+    missing = rt_events.assign(response_time=[0.6, np.nan, 1.1, 2.7, 0.8, 1.5, 2.2])
+    model = TaskModel((Modulator("response_time", "indicator", kind="duration"),))
+    columns = task_columns(
+        expand_events(missing, model),
+        TIMES,
+        hrf_model(LIBRARY.candidates[0]),
+        reference_duration=3.0,
+    )
+    assert list(columns) == ["task", "response_time_duration", "missing_response_time"]

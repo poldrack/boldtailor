@@ -14,7 +14,7 @@ from boldtailor.hrf_library import (
     expanded_hrf_library,
     sobol_hrf_library,
 )
-from boldtailor.model import Modulator
+from boldtailor.model import Modulator, validate_event_scaling
 from boldtailor.hrf_options import RemlHrfOptions
 
 SUPPORTED_SPACES = ("fsLR-91k",)
@@ -179,6 +179,8 @@ class WorkflowSettings:
         "hrf_n_samples": 512,
         "hrf_seed": 0,
         "hrf_selection_rt": True,
+        "event_scaling": "time_on_task",
+        "reference_duration": None,
         "ridge_mode": "fractional_cv",
         "ridge_fractions": (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0),
         "ridge_alphas": (0.0, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0),
@@ -210,6 +212,8 @@ class WorkflowSettings:
         "hrf_n_samples",
         "hrf_seed",
         "hrf_selection_rt",
+        "event_scaling",
+        "reference_duration",
         "ridge_mode",
         "ridge_fractions",
         "ridge_alphas",
@@ -245,6 +249,8 @@ class WorkflowSettings:
         hrf_n_samples: int = 512,
         hrf_seed: int = 0,
         hrf_selection_rt: bool = True,
+        event_scaling: str = "time_on_task",
+        reference_duration: float | None = None,
         ridge_mode: str = "fractional_cv",
         ridge_fractions: tuple[float, ...] = (
             0.1,
@@ -284,6 +290,10 @@ class WorkflowSettings:
         self._hrf_seed = hrf_seed
         _check_bool(hrf_selection_rt, "hrf_selection_rt")
         self._hrf_selection_rt = hrf_selection_rt
+        self._reference_duration = validate_event_scaling(
+            event_scaling, reference_duration
+        )
+        self._event_scaling = event_scaling
         self._hrf_method, self._reml_rho, self._reml_reference_hrf_id = (
             self._validate_reml(hrf_method, reml_rho, reml_reference_hrf_id)
         )
@@ -379,6 +389,14 @@ class WorkflowSettings:
     @property
     def hrf_selection_rt(self) -> bool:
         return self._hrf_selection_rt
+
+    @property
+    def event_scaling(self) -> str:
+        return self._event_scaling
+
+    @property
+    def reference_duration(self) -> float | None:
+        return self._reference_duration
 
     @property
     def ridge_mode(self) -> str:

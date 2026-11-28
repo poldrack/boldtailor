@@ -389,6 +389,7 @@ def test_fit_analysis_fingerprint_depends_on_data_and_model(
             contrasts={"face_gt_house": {"face": 1.0, "house": -1.0}},
             drift_model=None,
             noise_model="ols",
+            event_scaling="peak",
         ),
     )
     changed = fit(
@@ -397,6 +398,7 @@ def test_fit_analysis_fingerprint_depends_on_data_and_model(
             contrasts={"face_gt_house": {"face": 1.0, "house": -1.0}},
             drift_model=None,
             noise_model="ar1",
+            event_scaling="peak",
         ),
     )
     anonymous = fit(from_arrays(signals, events, tr=2.0), model)
@@ -790,7 +792,7 @@ def test_canonical_selection_and_plain_spm_fit_agree_in_scale(selected_fixture):
         hrf_model="spm",
         drift_model=None,
         noise_model="ols",
-        task_model=TaskModel(),
+        task_model=TaskModel(event_scaling="peak"),
     )
     plain = fit(data, model)
     selected = fit(

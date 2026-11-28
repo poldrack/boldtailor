@@ -37,6 +37,7 @@ def test_compile_designs_matches_nilearn(inputs):
         confounds=("trans_x",),
         drift_model=None,
         noise_model="ols",
+        event_scaling="peak",
     )
 
     actual = compile_designs(data, model)[0].matrix
@@ -72,6 +73,7 @@ def test_compile_nuisance_designs_excludes_events_and_retains_nuisance(inputs):
         drift_model="cosine",
         high_pass=0.01,
         noise_model="ar1",
+        event_scaling="peak",
     )
 
     compiled = compile_nuisance_designs(data, model)[0]
@@ -102,6 +104,7 @@ def test_compile_nuisance_designs_matches_nilearn_without_events(inputs):
         drift_model=None,
         high_pass=0.01,
         noise_model="ar1",
+        event_scaling="peak",
     )
 
     actual = compile_nuisance_designs(data, model)[0].matrix
@@ -125,7 +128,9 @@ def test_compile_designs_rejects_missing_selected_confound(inputs, compiler):
     """Verify compile designs rejects missing selected confound."""
     events, confounds = inputs
     data = from_arrays(np.zeros((20, 2)), events, tr=2.0, confounds=confounds)
-    model = ModelSpec(contrasts={"face": "face"}, confounds=("missing",))
+    model = ModelSpec(
+        contrasts={"face": "face"}, confounds=("missing",), event_scaling="peak"
+    )
 
     with pytest.raises(ValueError, match="run 0.*missing confounds: missing"):
         compiler(data, model)
@@ -137,7 +142,9 @@ def test_compile_designs_rejects_nonfinite_selected_confound(inputs, compiler):
     events, confounds = inputs
     confounds.loc[3, "trans_x"] = np.nan
     data = from_arrays(np.zeros((20, 2)), events, tr=2.0, confounds=confounds)
-    model = ModelSpec(contrasts={"face": "face"}, confounds=("trans_x",))
+    model = ModelSpec(
+        contrasts={"face": "face"}, confounds=("trans_x",), event_scaling="peak"
+    )
 
     with pytest.raises(ValueError, match="run 0.*finite"):
         compiler(data, model)
@@ -149,7 +156,9 @@ def test_compile_designs_names_nonnumeric_selected_confound(inputs, compiler):
     events, confounds = inputs
     confounds["trans_x"] = ["n/a"] * len(confounds)
     data = from_arrays(np.zeros((20, 2)), events, tr=2.0, confounds=confounds)
-    model = ModelSpec(contrasts={"face": "face"}, confounds=("trans_x",))
+    model = ModelSpec(
+        contrasts={"face": "face"}, confounds=("trans_x",), event_scaling="peak"
+    )
 
     with pytest.raises(ValueError, match="run 0.*non-numeric.*trans_x"):
         compiler(data, model)
@@ -171,6 +180,7 @@ def test_compile_designs_warns_and_records_early_event_exclusion(inputs):
         contrasts={"face": "face"},
         drift_model=None,
         min_onset=-24.0,
+        event_scaling="peak",
     )
 
     with pytest.warns(
@@ -227,7 +237,8 @@ def test_compile_designs_with_task_model_uses_nilearn_task_columns_and_nuisance(
         (
             Modulator("response_time", missing="indicator"),
             Modulator("trial_type"),
-        )
+        ),
+        event_scaling="peak",
     )
     model = ModelSpec(
         contrasts={"task": {"task": 1}},
@@ -272,7 +283,7 @@ def test_compile_designs_with_task_model_reports_data_errors_with_run():
     model = ModelSpec(
         contrasts={"task": {"task": 1}},
         hrf_model="spm",
-        task_model=TaskModel((Modulator("response_time"),)),
+        task_model=TaskModel((Modulator("response_time"),), event_scaling="peak"),
     )
     with pytest.raises(
         ValueError,
@@ -291,6 +302,7 @@ def test_plain_string_hrf_keeps_confound_names_ending_in_kernel(inputs):
         confounds=("face_kernel",),
         drift_model=None,
         noise_model="ols",
+        event_scaling="peak",
     )
     columns = list(compile_designs(data, model)[0].matrix.columns)
     assert columns == ["face", "house", "face_kernel", "constant"]
@@ -329,7 +341,9 @@ def test_per_run_loops_copy_run_tables_once(inputs, access_counts):
     from boldtailor import _ridge_cv as cv
 
     data = _three_runs(inputs)
-    model = ModelSpec(contrasts={"face": "face"}, confounds=("trans_x",))
+    model = ModelSpec(
+        contrasts={"face": "face"}, confounds=("trans_x",), event_scaling="peak"
+    )
     calls = [
         lambda: compile_nuisance_designs(data, model),
         lambda: cv.subset_runs(data, [0, 2]),

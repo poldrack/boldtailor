@@ -474,18 +474,38 @@ With few missing trials this is negligible; with many, compare
 complete trials.
 
 This method assumes that task-model amplitudes transfer across runs. It does
-not require repeated images. The response of each event, as sampled on
-Nilearn's oversampled grid, is scaled to a peak of one (kernels are also
-stored at unit peak). A beta is therefore the peak BOLD response to that
-presentation in signal units, independent of TR, oversampling, and event
-duration, and comparable across grayordinates with different selected HRFs.
-This matches GLMsingle's convention. Nilearn derivative and FIR bases are passed to Nilearn unchanged (sum-to-one for the canonical bases); user-supplied kernels are used exactly as given.
-Because each event's response is scaled to unit peak, a longer event no longer
-produces a larger regressor; variable-epoch models (for example duration = RT)
-therefore no longer encode duration-driven amplitude growth — put duration in
-a modulator if that is the intended effect. An event whose response is cut off
-by the end of the run is scaled by its realized sample count, so its column
-can exceed one; keep at least one HRF length of scans after the last event.
+not require repeated images. Kernels are stored at unit peak, and by default
+condition columns use **time-on-task scaling**: every event shares one
+amplitude per HRF, chosen so an event lasting the reference duration peaks at
+one. A beta is therefore the peak BOLD response to a reference-duration event
+in signal units (percent signal change is `100 * beta / baseline` for that
+event length), independent of TR and oversampling and comparable across
+grayordinates with different selected HRFs. Longer events give proportionally
+larger responses, so a variable-epoch model (duration = RT) encodes integrated
+neural activity growing with time on task.
+
+When every event in every run shares one duration (for example NSD's 3-second
+images), that duration is the reference and each event peaks at one, matching
+GLMsingle's convention. When durations vary, state the event length a beta
+describes:
+
+```python
+rt_epochs = TaskModel(reference_duration=1.0)  # events have duration = RT
+```
+
+Without it, selection and design compilation raise `ValueError`.
+`TaskModel(event_scaling="peak")` instead scales every event to its own unit
+peak, so all events produce equal peak BOLD whatever their duration; this was
+the behaviour before time-on-task scaling. A `Modulator(column,
+kind="duration")` adds one column of unit-height events lasting the column's
+value (for example RT) alongside fixed-duration conditions. Single-trial
+(beta-series) columns always peak at one per trial, so each trial beta is that
+trial's own peak response. Nilearn derivative and FIR bases are passed to
+Nilearn unchanged (sum-to-one for the canonical bases); user-supplied kernels
+are used exactly as given. Under peak scaling, an event whose response is cut
+off by the end of the run is scaled by its realized sample count, so its
+column can exceed one; keep at least one HRF length of scans after the last
+event.
 
 The winning selection-CV score was used to choose the HRF. For independent
 evaluation, select within a training set and predict a separate test set:
@@ -1002,6 +1022,8 @@ Flags are grouped as in `boldtailor run --help`.
 | HRF selection | `--hrf-library` | `default`, `sobol`, `expanded`, or `canonical` (`default`) |
 | HRF selection | `--hrf-n-samples`, `--hrf-seed` | Sobol candidates and seed (512, 0) |
 | HRF selection | `--no-rt-in-hrf-selection` | Select HRFs without the `response_time` modulator (other modulators are kept) |
+| HRF selection | `--event-scaling {time_on_task,peak}` | Condition-column event scaling (default `time_on_task`; see HRF selection) |
+| HRF selection | `--reference-duration SECONDS` | Event length whose response peaks at one; required under `time_on_task` when event durations vary |
 | beta series | `--ridge-mode` | `fractional_cv`, `cv`, `fixed`, or `off` (`fractional_cv`) |
 | beta series | `--ridge-alpha` | Penalty for `fixed` (0.1) |
 | beta series | `--ridge-fractions`, `--ridge-alphas` | Candidate grids for `fractional_cv` and `cv` |

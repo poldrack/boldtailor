@@ -287,6 +287,8 @@ def test_detected_task_model_carries_the_workflow_scaling():
     from boldtailor.task_detection import detect_task_model
 
     events = [pd.DataFrame(dict(onset=[1.0, 9.0], duration=[0.4, 1.1]))]
-    model = detect_task_model(events, event_scaling="time_on_task", reference_duration=1.0)
+    model = detect_task_model(
+        events, event_scaling="time_on_task", reference_duration=1.0
+    )
     assert (model.event_scaling, model.reference_duration) == ("time_on_task", 1.0)
     assert detect_task_model(events, event_scaling="peak").event_scaling == "peak"

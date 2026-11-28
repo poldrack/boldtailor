@@ -35,7 +35,8 @@ def reml_hrf_problem():
         (
             Modulator("response_time", missing="indicator"),
             Modulator("trial_type", kind="categorical", levels=("face", "house")),
-        )
+        ),
+        event_scaling="peak",
     )
     return data, library, model
 
