@@ -1,7 +1,9 @@
 # RT and HRF recovery simulations
 
-Implements the amplitude/duration comparison in [plan.md](plan.md), adapting
-the four task models in Mumford et al. (2024). All commands run from the
+Asks how RT models change cross-validated HRF selection
+([rt_selection_plan.md](rt_selection_plan.md)), using the generation and
+calibration design in [plan.md](plan.md) and the four task models in
+Mumford et al. (2024). All commands run from the
 repository root. No additional dependencies are required.
 
 ## Transfer only the simulation inputs
