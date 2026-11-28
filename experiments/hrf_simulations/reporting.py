@@ -16,15 +16,11 @@ GROUPS = [
     "noise",
     "snr",
     "model",
-    "estimator",
     "split",
 ]
 
 
 def summarize(table):
-    # Historical results lack the qualification; absence is unknown, not a
-    # claim that the optimizer resolved every candidate comparison.
-    table = table.assign(provisional=table.get("provisional", pd.NA))
     groups = GROUPS + [
         c
         for c in (
@@ -44,13 +40,11 @@ def summarize(table):
         .agg(
             n=("failed", "size"),
             n_failed=("failed", "sum"),
-            n_qualified=("provisional", "count"),
-            n_provisional=("provisional", "sum"),
-            provisional_rate=("provisional", "mean"),
             failure_rate=("failed", "mean"),
             n_recovered=("curve_rmse", "count"),
             curve_rmse_mean=("curve_rmse", "mean"),
             curve_rmse_sd=("curve_rmse", "std"),
+            peak_bias_mean=("peak_bias_seconds", "mean"),
             peak_absolute_error_mean=("peak_absolute_error", "mean"),
         )
         .reset_index()
@@ -63,25 +57,25 @@ def summarize(table):
 
 
 def paired_differences(table):
-    index = ["id", "model", "convention", "split"]
-    keys = ["session", "truth", "mechanism", "noise", "snr", "repeat"]
-    wide = table.pivot(
-        index=index + keys, columns="estimator", values="curve_rmse"
-    ).reset_index()
-    if "ar1" in wide and "iid" in wide:
-        wide["ar1_minus_iid_rmse"] = wide.ar1 - wide.iid
-    if "cv" in wide:
-        for estimator in ("iid", "ar1", "ar1_oracle"):
-            if estimator in wide:
-                wide[f"{estimator}_minus_cv_rmse"] = wide[estimator] - wide.cv
-    return wide
+    """Each selection model's error minus the matched model's on the same data."""
+    keys = ["id", "convention", "split"]
+    matched = table.loc[
+        table.model == table.matched_model,
+        keys + ["curve_rmse", "peak_bias_seconds"],
+    ].rename(
+        columns=dict(curve_rmse="matched_rmse", peak_bias_seconds="matched_peak_bias")
+    )
+    paired = table.merge(matched, on=keys, how="left", validate="many_to_one")
+    paired["curve_rmse_minus_matched"] = paired.curve_rmse - paired.matched_rmse
+    paired["peak_bias_minus_matched"] = (
+        paired.peak_bias_seconds - paired.matched_peak_bias
+    )
+    return paired
 
 
 def half_stability(table, curves):
     rows = []
-    for (model, estimator, convention), group in table.groupby(
-        ["model", "estimator", "convention"]
-    ):
+    for (model, convention), group in table.groupby(["model", "convention"]):
         halves = group[group.split.isin(["half1", "half2"])].sort_values("split")
         if len(halves) != 2:
             continue
@@ -91,7 +85,6 @@ def half_stability(table, curves):
             dict(
                 id=group.id.iloc[0],
                 model=model,
-                estimator=estimator,
                 convention=convention,
                 both_recovered=bool(valid),
                 half_shape_correlation=(
@@ -116,8 +109,7 @@ def _plot(table, path):
     for ax, mechanism in zip(axes[0], mechanisms, strict=True):
         data = full[full.mechanism == mechanism]
         if not data.empty:
-            summary = data.groupby(["model", "estimator"]).curve_rmse.mean().unstack()
-            summary.plot.bar(ax=ax)
+            data.groupby("model").curve_rmse.mean().plot.bar(ax=ax)
         ax.set_title(mechanism)
         ax.set_ylabel("HRF RMSE (successful fits)")
         ax.tick_params(axis="x", rotation=35)
@@ -259,7 +251,6 @@ def build_report(source, destination):
                         dict(
                             id=row["id"],
                             model=row["model"],
-                            estimator=row["estimator"],
                             convention=row["convention"],
                             truth=truth.tolist(),
                             estimated=data["curves"][index].tolist(),
@@ -285,7 +276,6 @@ def build_report(source, destination):
             columns=[
                 "id",
                 "model",
-                "estimator",
                 "convention",
                 "both_recovered",
                 "half_shape_correlation",
