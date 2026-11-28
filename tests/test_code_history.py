@@ -55,7 +55,10 @@ def load_metrics():
 def test_daily_snapshots_count_lines_and_test_definitions(history_repo):
     """Keep the last commit per UTC day and honor deletions and dirty worktrees."""
     metrics = load_metrics().collect_history(history_repo)
-    assert metrics["date"].dt.strftime("%Y-%m-%d").tolist() == ["2026-01-01", "2026-01-03"]
+    assert metrics["date"].dt.strftime("%Y-%m-%d").tolist() == [
+        "2026-01-01",
+        "2026-01-03",
+    ]
     assert metrics["package_lines"].tolist() == [2, 2]
     assert metrics["test_lines"].tolist() == [6, 0]
     assert metrics["other_lines"].tolist() == [0, 1]
