@@ -350,8 +350,12 @@ uv run python -m experiments.hrf_simulations.cli report \
 ```
 
 Outputs include conditional recovery means and Monte Carlo standard errors,
-unconditional failure rates, paired errors of each RT model minus the matched
-model on the same data (`paired.tsv`), split-half shape
+unconditional failure rates, signed peak-time, FWHM, onset and undershoot
+biases of the selected HRF, paired errors of each RT model minus the matched
+model on the same data (`paired.tsv`, `paired_summary.tsv`), how often each
+pair of RT models selects the same candidate (`agreement_summary.tsv`), which
+model wins on held-out CV R² per dataset (`identification.tsv`,
+`identification_summary.tsv`), split-half shape
 correlations, actual donor-versus-generated spectral diagnostics, and a recovery overview figure. Candidate
 curves and best attainable library errors are retained per case. The overview
 pools conditions descriptively; use the stratified tables for conclusions.
