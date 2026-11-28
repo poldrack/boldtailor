@@ -10,7 +10,7 @@
 #
 #   sbatch experiments/hrf_simulations/slurm/workflow.sbatch [roi] [tag]
 #
-# roi defaults to lateraloccipital; tag (default h5-<roi>-v1) names the
+# roi defaults to lateraloccipital; tag (default h5-<roi>-cv-v1) names the
 # calibration, output and report directories.
 #
 #SBATCH --job-name=hrf-sim
@@ -28,7 +28,7 @@
 set -euo pipefail
 
 ROI=${1:-lateraloccipital}
-TAG=${2:-h5-$ROI-v1}
+TAG=${2:-h5-$ROI-cv-v1}
 BUNDLE=/oak/stanford/groups/russpold/data/NSD/nsd_three_rois.h5
 SIM=experiments/hrf_simulations
 

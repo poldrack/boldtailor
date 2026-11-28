@@ -29,7 +29,7 @@
 set -euo pipefail
 
 ROI=${1:-lateraloccipital}
-TAG=${2:-h5-$ROI-v1}
+TAG=${2:-h5-$ROI-cv-v1}
 BUNDLE=/oak/stanford/groups/russpold/data/NSD/nsd_three_rois.h5
 SIM=experiments/hrf_simulations
 
