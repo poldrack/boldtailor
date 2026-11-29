@@ -494,3 +494,47 @@ def test_event_scaling_options_reach_settings(four_runs):
     assert cli.settings_from_args(args).reference_duration == 1.5
     args = cli.build_parser().parse_args(_argv(root, "--event-scaling", "peak"))
     assert cli.settings_from_args(args).event_scaling == "peak"
+
+
+@pytest.mark.parametrize("rt_model", ["ConsDurNoRT", "ConsDurRTMod", "ConsDurRTDur"])
+def test_rt_model_flag_round_trips_through_the_command_line(four_runs, rt_model):
+    """Verify --rt-model sets the RT model and the reported command restores it."""
+    root, _ = four_runs
+    args = cli.build_parser().parse_args(_argv(root, "--rt-model", rt_model))
+    settings = cli.settings_from_args(args)
+    assert settings.rt_model == rt_model and settings.modulators is None
+    tokens = shlex.split(report.command_line(settings))
+    assert tokens[tokens.index("--rt-model") + 1] == rt_model
+    again = cli.settings_from_args(cli.build_parser().parse_args(tokens[1:]))
+    assert again == settings
+
+
+def test_default_command_line_has_no_rt_model_flag(four_runs):
+    """Verify the reported command omits --rt-model when detection is automatic."""
+    root, _ = four_runs
+    settings = cli.settings_from_args(cli.build_parser().parse_args(_argv(root)))
+    assert "--rt-model" not in shlex.split(report.command_line(settings))
+
+
+@pytest.mark.parametrize("extra", [("--modulator", "trial_type"), ("--no-modulators",)])
+def test_rt_model_flag_excludes_explicit_modulators(four_runs, capsys, extra):
+    """Verify --rt-model cannot be combined with --modulator or --no-modulators."""
+    root, _ = four_runs
+    argv = _argv(root, "--rt-model", "ConsDurRTDur", *extra, "--dry-run")
+    assert cli.main(argv) == 1
+    assert "not allowed with" in capsys.readouterr().err
+
+
+def test_duration_modulator_flag_round_trips(four_runs):
+    """Verify a duration modulator survives the parser and the reported command."""
+    root, _ = four_runs
+    args = cli.build_parser().parse_args(
+        _argv(root, "--modulator", "response_time:duration,indicator")
+    )
+    settings = cli.settings_from_args(args)
+    assert settings.modulators == (
+        Modulator("response_time", kind="duration", missing="indicator"),
+    )
+    tokens = shlex.split(report.command_line(settings))
+    again = cli.settings_from_args(cli.build_parser().parse_args(tokens[1:]))
+    assert again == settings

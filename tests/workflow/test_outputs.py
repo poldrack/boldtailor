@@ -888,3 +888,52 @@ def test_overwrite_refuses_corrupt_previous_manifest(
     assert {
         p: p.read_bytes() for p in settings.output_dir.rglob("*") if p.is_file()
     } == before
+
+
+def _rt_duration_metadata(root, small_library, settings_for, **overrides):
+    settings = settings_for(root, rt_model="ConsDurRTDur", **overrides)
+    runs = inputs.load_session(settings)
+    model = detect_task_model([r.events for r in runs], **settings.task_model_options())
+    return workflow_manifest.metadata(
+        runs,
+        small_library,
+        settings,
+        model,
+        beta_models={},
+        activation=None,
+        selections=None,
+        skipped=(),
+        report=None,
+    )
+
+
+def test_metadata_describes_the_rt_duration_regressor(
+    four_runs, small_library, settings_for
+):
+    """Verify ConsDurRTDur metadata describes a duration regressor, not an RT slope."""
+    published = _rt_duration_metadata(four_runs[0], small_library, settings_for)
+    assert published["regressors"] == [
+        "task",
+        "response_time_duration",
+        "trial_type[1]",
+    ]
+    assert "response_time" not in published
+    assert "lasting response_time" in published["response_time_duration"]
+    assert "per second" not in published["response_time_duration"]
+    assert published["missing_response_time"]["regressor"] == "missing_response_time"
+    description = published["task_model_description"]
+    assert "modulated by trial_type" in description
+    assert "response_time_duration" in description
+    assert "response_time_duration" in published["hrf_selection"]
+    assert "RT enters HRF selection" in published["rt_check"]
+
+
+def test_metadata_drops_the_rt_duration_regressor_from_selection_when_asked(
+    four_runs, small_library, settings_for
+):
+    """Verify hrf_selection_rt=False removes the RT-duration regressor from selection."""
+    published = _rt_duration_metadata(
+        four_runs[0], small_library, settings_for, hrf_selection_rt=False
+    )
+    assert "response_time_duration" not in published["hrf_selection"]
+    assert "response_time_duration" in published["regressors"]

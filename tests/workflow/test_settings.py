@@ -133,6 +133,11 @@ def test_missing_bids_dir_is_an_error(tmp_path):
             "cond:indicator,categorical",
             Modulator("cond", kind="categorical", missing="indicator"),
         ),
+        ("response_time:duration", Modulator("response_time", kind="duration")),
+        (
+            "response_time:duration,indicator",
+            Modulator("response_time", kind="duration", missing="indicator"),
+        ),
     ],
 )
 def test_parse_modulator_options(text, expected):
@@ -151,6 +156,8 @@ def test_parse_modulator_options(text, expected):
         "rt:categorical,reference=",
         "rt:a:b",
         "rt:indicator,",
+        "rt:duration,categorical",
+        "rt:duration=1",
     ],
 )
 def test_parse_modulator_rejects_bad_options(bad):
@@ -187,6 +194,8 @@ def test_settings_reject_modulators_the_cli_cannot_express(bids, mod):
         Modulator("rt"),
         Modulator("rt", missing="indicator"),
         Modulator("cond", kind="categorical", reference="face", missing="indicator"),
+        Modulator("rt", kind="duration"),
+        Modulator("rt", kind="duration", missing="indicator"),
     ],
 )
 def test_modulator_text_inverts_parse_modulator(mod):
@@ -292,3 +301,45 @@ def test_detected_task_model_carries_the_workflow_scaling():
     )
     assert (model.event_scaling, model.reference_duration) == ("time_on_task", 1.0)
     assert detect_task_model(events, event_scaling="peak").event_scaling == "peak"
+
+
+@pytest.mark.parametrize("rt_model", ["ConsDurNoRT", "ConsDurRTMod", "ConsDurRTDur"])
+def test_rt_model_round_trips_and_feeds_task_detection(bids, rt_model):
+    """A Mumford RT model name is kept, serialized, and passed to task detection."""
+    settings = required(bids, rt_model=rt_model, reference_duration=3.0)
+    assert settings.rt_model == rt_model
+    assert settings.to_dict()["rt_model"] == rt_model
+    assert WorkflowSettings.from_dict(settings.to_dict()) == settings
+    assert settings.task_model_options() == dict(
+        rt_model=rt_model, event_scaling="time_on_task", reference_duration=3.0
+    )
+
+
+def test_rt_model_defaults_to_automatic_detection(bids):
+    """Without an RT model the settings leave detection as it was."""
+    settings = required(bids)
+    assert settings.rt_model is None
+    assert settings.task_model_options() == dict(
+        rt_model=None, event_scaling="time_on_task", reference_duration=None
+    )
+    assert required(bids, rt_model="ConsDurRTMod") != settings
+
+
+@pytest.mark.parametrize("rt_model", ["RTDur", "duration", 3])
+def test_settings_reject_unknown_rt_models(bids, rt_model):
+    """Verify settings reject RT model names the workflow does not support."""
+    with pytest.raises(ValueError, match="rt_model must be one of"):
+        required(bids, rt_model=rt_model)
+
+
+@pytest.mark.parametrize("modulators", [(), (Modulator("response_time"),)])
+def test_settings_reject_rt_model_with_explicit_modulators(bids, modulators):
+    """Verify an RT model cannot be combined with an explicit modulator list."""
+    with pytest.raises(ValueError, match="rt_model.*modulators"):
+        required(bids, rt_model="ConsDurRTDur", modulators=modulators)
+
+
+def test_settings_reject_rt_duration_model_with_peak_scaling(bids):
+    """Verify ConsDurRTDur is refused under peak scaling before any data are read."""
+    with pytest.raises(ValueError, match="time_on_task"):
+        required(bids, rt_model="ConsDurRTDur", event_scaling="peak")

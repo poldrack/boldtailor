@@ -119,3 +119,67 @@ def test_core_detection_does_not_import_the_workflow():
         "sys.exit(any(m.startswith('boldtailor.workflow') for m in sys.modules))"
     )
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+RT_INDICATOR = dict(missing="indicator")
+
+
+@pytest.mark.parametrize(
+    "rt_model, rt_modulators",
+    [
+        ("ConsDurNoRT", ()),
+        ("ConsDurRTMod", (Modulator("response_time", **RT_INDICATOR),)),
+        (
+            "ConsDurRTDur",
+            (Modulator("response_time", kind="duration", **RT_INDICATOR),),
+        ),
+    ],
+)
+def test_rt_model_names_choose_how_response_time_enters(
+    events, rt_model, rt_modulators
+):
+    """Each Mumford RT model gives its RT modulator and keeps the detected trial type."""
+    model = detect_task_model([events, events], rt_model=rt_model)
+    assert model == TaskModel((*rt_modulators, TT))
+
+
+def test_rt_duration_model_adds_the_duration_regressor(events):
+    """ConsDurRTDur names an RT-duration regressor beside the constant-duration task."""
+    model = detect_task_model([events], rt_model="ConsDurRTDur")
+    assert model.regressor_names == ("task", "response_time_duration", "trial_type[1]")
+
+
+@pytest.mark.parametrize("rt_model", ["ConsDurRTMod", "ConsDurRTDur"])
+def test_rt_models_need_response_time_in_every_run(events, rt_model):
+    """An RT model without response_time in some run is an error, not a silent drop."""
+    tables = [events, events.drop(columns="response_time")]
+    with pytest.raises(ValueError, match="response_time"):
+        detect_task_model(tables, rt_model=rt_model)
+
+
+def test_rt_model_without_rt_ignores_a_missing_response_time_column(events):
+    """ConsDurNoRT never reads response_time, so the column may be absent."""
+    model = detect_task_model(
+        [events.drop(columns="response_time")], rt_model="ConsDurNoRT"
+    )
+    assert model == TaskModel((TT,))
+
+
+@pytest.mark.parametrize("rt_model", ["RTDur", "duration", "consdurrtdur", 1])
+def test_unknown_rt_model_names_are_rejected(events, rt_model):
+    """Only the supported Mumford names are accepted; RTDur is not a workflow model."""
+    with pytest.raises(ValueError, match="rt_model must be one of"):
+        detect_task_model([events], rt_model=rt_model)
+
+
+@pytest.mark.parametrize("modulators", [(), (Modulator("response_time"),)])
+def test_rt_model_and_explicit_modulators_are_exclusive(events, modulators):
+    """An RT model replaces detection, so it cannot be combined with explicit modulators."""
+    with pytest.raises(ValueError, match="rt_model.*modulators"):
+        detect_task_model([events], modulators, rt_model="ConsDurRTDur")
+
+
+def test_rt_duration_model_requires_time_on_task_scaling(events):
+    """Duration modulators need time-on-task scaling, so peak scaling is refused."""
+    with pytest.raises(ValueError, match="time_on_task"):
+        detect_task_model([events], rt_model="ConsDurRTDur", event_scaling="peak")

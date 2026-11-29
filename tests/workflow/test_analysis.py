@@ -192,6 +192,18 @@ def test_beta_series_without_response_time_has_no_rt_correlations(
     assert result.rt is None and len(result.betas) == 4
 
 
+def test_beta_series_with_an_rt_duration_model_keeps_rt_correlations(
+    four_runs, settings_for
+):
+    """Verify the descriptive beta–RT check is kept when RT enters as a duration."""
+    root, _ = four_runs
+    runs = inputs.load_session(settings_for(root, rt_model="ConsDurRTDur"))
+    model = detect_task_model([r.events for r in runs], rt_model="ConsDurRTDur")
+    blocks = inputs.make_blocks(runs, block_size=2)
+    result = analysis.fit_beta_series(runs, root, blocks, task_model=model)
+    assert result.rt is not None and set(result.rt) >= {"all"}
+
+
 def test_select_hrfs_without_splits_selects_on_all_runs_only(
     dataset, four_runs, small_library, settings_for
 ):

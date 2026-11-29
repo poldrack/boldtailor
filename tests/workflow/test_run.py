@@ -565,3 +565,57 @@ def test_glm_stage_returns_results_without_populating_session(loaded_session):
     assert set(vars(session)) == before
     assert "glms" not in vars(session)
     assert "selections" not in vars(session)
+
+
+def test_describe_inputs_resolves_the_rt_model(four_runs, settings_for, tmp_path):
+    """Verify the dry-run plan shows the task model the RT model name selects."""
+    root, _ = four_runs
+    info = workflow_run.describe_inputs(
+        settings_for(
+            root,
+            output_dir=tmp_path / "out",
+            hrf_library="canonical",
+            rt_model="ConsDurRTDur",
+        )
+    )
+    assert info["problems"] == []
+    assert info["task_model"]["regressors"] == [
+        "task",
+        "response_time_duration",
+        "trial_type[1]",
+    ]
+    assert info["task_model"]["modulators"][0] == {
+        "column": "response_time",
+        "missing": "indicator",
+        "kind": "duration",
+    }
+
+
+def test_rt_duration_model_runs_every_stage(four_runs, settings_for, tmp_path):
+    """Verify ConsDurRTDur fits, reports its regressors, and keeps the RT check."""
+    root, _ = four_runs
+    settings = settings_for(
+        root,
+        output_dir=tmp_path / "out",
+        hrf_library="canonical",
+        ridge_mode="off",
+        rt_model="ConsDurRTDur",
+    )
+    result = workflow_run.run_workflow(settings)
+    assert result.task_model.regressor_names == (
+        "task",
+        "response_time_duration",
+        "trial_type[1]",
+    )
+    assert any("rtcorrelation" in p.name for p in result.paths)
+    text = result.report_path.read_text()
+    assert "Task regressors: task, response_time_duration, trial_type[1]" in text
+    assert "--rt-model ConsDurRTDur" in text
+    metadata = json.loads(
+        (
+            _func(settings)
+            / "sub-07_ses-nsd10_task-nsdcore_desc-boldtailor_metadata.json"
+        ).read_text()
+    )
+    assert metadata["settings"]["rt_model"] == "ConsDurRTDur"
+    assert metadata["regressors"][1] == "response_time_duration"
