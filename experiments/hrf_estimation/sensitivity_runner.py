@@ -26,7 +26,7 @@ def simulation_cases():
     return [dict(truth=name, generating_rt=generating, fitted_rt=fitted,
                  rho=rho, snr=snr, seed=20261107 + repeat)
             for name, generating, fitted, rho, snr, repeat in product(
-                names, ("amplitude", "duration"), ("amplitude", "duration"),
+                names, ("ConsDurRTMod", "ConsDurRTDur"), ("ConsDurRTMod", "ConsDurRTDur"),
                 (0., .4, .7), (.5, 2.), range(3))]
 
 
@@ -56,7 +56,7 @@ def _method_row(runs, library, truth, method, settings, destination):
     implementation = {"parametriccv": "librarycv", "parametricreml": "reml"}.get(method, method)
     start = time.monotonic()
     estimate = _estimate(runs[:2], selected, implementation, settings)
-    score = score_hrfs(runs[2:], estimate, settings["rt_mode"]).summary.iloc[0].to_dict()
+    score = score_hrfs(runs[2:], estimate, settings["rt_model"]).summary.iloc[0].to_dict()
     _save_fit(estimate, destination / f"{method}_hrf.npz")
     _atomic_text(destination / f"{method}_diagnostics.json", json.dumps(
         estimate.diagnostics, default=lambda x: x.tolist(), indent=2))
@@ -68,7 +68,7 @@ def evaluate_case(templates, library, case, destination, settings, methods=METHO
     truth = true_kernel(case["truth"])
     runs = simulate_runs(templates, truth, case["generating_rt"],
                          case["rho"], case["snr"], case["seed"])
-    settings = {**settings, "rt_mode": case["fitted_rt"]}
+    settings = {**settings, "rt_model": case["fitted_rt"]}
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
     brain = nib.cifti2.BrainModelAxis.from_surface([0], 1, "CortexLeft")

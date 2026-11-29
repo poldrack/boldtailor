@@ -43,6 +43,10 @@ coverage = pd.read_csv(reports / 'all_methods_coverage.tsv', sep='\t')
 historical = pd.read_csv(reports / 'all_methods_historical.tsv', sep='\t')
 strict = pd.read_csv(reports / 'all_methods_converged.tsv', sep='\t')
 provenance = pd.DataFrame(json.loads((reports / 'all_methods_provenance.json').read_text()))
+# Snapshots predate the Mumford et al. (2024) model names.
+RT_MODEL = {'none': 'ConsDurNoRT', 'amplitude': 'ConsDurRTMod', 'duration': 'ConsDurRTDur'}
+for frame in (summary, coverage, strict, provenance):
+    frame['mode'] = frame['mode'].replace(RT_MODEL)
 methods = coverage.method.drop_duplicates().tolist()
 colors = dict(zip(methods, plt.get_cmap('tab10').colors))
 plt.rcParams.update({'figure.dpi':120, 'axes.spines.top':False, 'axes.spines.right':False})
@@ -78,12 +82,12 @@ print(f'{len(summary)} complete model/session/RT combinations; sessions 10–19.
 
 # %%
 fig, axes = plt.subplots(1,2,figsize=(13,6),constrained_layout=True)
-for ax, mode in zip(axes,['amplitude','duration']):
+for ax, mode in zip(axes,['ConsDurRTMod','ConsDurRTDur']):
     table=coverage.query('mode == @mode').pivot(index='method',columns='session',values='state').reindex(index=methods,columns=range(10,20))
     values=table.replace({'missing':0,'partial':1,'complete':2}).to_numpy(dtype=float)
     ax.imshow(values,aspect='auto',cmap=ListedColormap(['#eeeeee','#e9ba61','#329a91']),vmin=0,vmax=2)
     ax.set_xticks(range(10),range(10,20));ax.set_yticks(range(len(methods)),methods)
-    ax.set(title=f'RT {mode}',xlabel='Session')
+    ax.set(title=mode,xlabel='Session')
     for i in range(len(methods)):
         for j in range(10):
             ax.text(j,i,['—','P','✓'][int(values[i,j])],ha='center',va='center',fontsize=9)
@@ -113,7 +117,7 @@ def plot_sessions(frame, metrics, titles, title):
     fig.legend(handles,labels,loc='outside lower center',ncol=5,fontsize=8)
     plt.show()
 
-amplitude=summary.query("mode == 'amplitude'")
+amplitude=summary.query("mode == 'ConsDurRTMod'")
 plot_sessions(amplitude,['r2_full','r2_task_partial'],['Total held-out R²','Partial task held-out R²'],'RT amplitude: pooled transfer performance')
 display(amplitude[['session','method','n_common','n_methods','r2_full','r2_task_partial','delta_r2_task']].style.format({'r2_full':'{:.5f}','r2_task_partial':'{:.5f}','delta_r2_task':'{:.5f}'}))
 
@@ -146,7 +150,7 @@ plt.show()
 # These results use the RT-duration formulation, which changes the model. Session 12 continuous optimization was stopped before producing a complete result and is therefore missing. The amplitude and duration panels use independently matched vertex sets; they should not be treated as paired RT-model effect estimates.
 
 # %%
-duration=summary.query("mode == 'duration'")
+duration=summary.query("mode == 'ConsDurRTDur'")
 plot_sessions(duration,['r2_full','r2_task_partial'],['Total held-out R²','Partial task held-out R²'],'RT duration: available comparisons')
 display(duration[['session','method','n_common','r2_full','r2_task_partial','delta_r2_task']].round(5))
 

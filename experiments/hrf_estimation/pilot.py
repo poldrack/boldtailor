@@ -136,7 +136,7 @@ def run_comparison(
         metric="HRF-transfer R2 with refitted amplitudes",
         library_fingerprint=library.fingerprint,
         splits=[asdict(s) for s in splits],
-        rt_mode=settings.get("rt_mode", "amplitude"),
+        rt_model=settings.get("rt_model", "ConsDurRTMod"),
         methods=list(methods),
         estimator_settings=settings,
         **identities(runs, brain_axis),
@@ -181,7 +181,7 @@ def run_comparison(
 def _evaluate(method, label, train, test, library, brain_axis, destination, settings):
     start = time.monotonic()
     estimate = _estimate(train, library, method, settings)
-    score = score_hrfs(test, estimate, settings.get("rt_mode", "amplitude"))
+    score = score_hrfs(test, estimate, settings.get("rt_model", "ConsDurRTMod"))
     prefix = (
         "_".join(train[0].run_id.split("_")[:2])
         + f"_space-fsLR_den-32k_desc-{method}{label}"

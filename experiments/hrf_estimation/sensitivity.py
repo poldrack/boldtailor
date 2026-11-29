@@ -38,7 +38,7 @@ def _simulate_run(template, truth, mode, rho, snr, rng):
     run = replace(template, events=events, feature_ids=template.feature_ids[:1].copy(),
                   brain_axis=None if template.brain_axis is None else template.brain_axis[:1])
     parts = build_design(run, truth, mode)
-    rt_beta = 1.5 if mode == "amplitude" else .05
+    rt_beta = 1.5 if mode == "ConsDurRTMod" else .05
     signal = parts.task @ np.array([2., 3., rt_beta]) + parts.junk @ np.array([1., 1.5])
     # Nuisance coefficients vary across runs; normalization only sets simulation scale.
     c = parts.nuisance

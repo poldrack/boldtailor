@@ -24,16 +24,16 @@ RANDOM_EFFECTS = (
 )
 
 
-def random_design(run, candidate, rt_mode="amplitude"):
+def random_design(run, candidate, rt_model="ConsDurRTMod"):
     """Task and junk columns of one HRF, used only in the noise reference basis."""
-    parts = build_design(run, candidate, rt_mode)
+    parts = build_design(run, candidate, rt_model)
     return np.column_stack([parts.task, parts.junk])
 
 
-def reference_design(run, rt_mode="amplitude"):
+def reference_design(run, rt_model="ConsDurRTMod"):
     """Nuisance plus fast, canonical-like and slow task+junk columns."""
     designs = [
-        random_design(run, HrfCandidate(0, "double_gamma", p), rt_mode)
+        random_design(run, HrfCandidate(0, "double_gamma", p), rt_model)
         for p in REFERENCE_PARAMETERS
     ]
     return np.column_stack([run.confounds.to_numpy(dtype=float), *designs])
@@ -44,10 +44,10 @@ def _median(values):
     return float(np.median(finite)) if finite.size else 0.0, int(finite.size)
 
 
-def estimate_noise(runs, rt_mode="amplitude"):
+def estimate_noise(runs, rt_model="ConsDurRTMod"):
     """Pooled training-only AR(1) coefficient after reference-design projection."""
     noise = estimate_rho(
-        [r.signals for r in runs], [reference_design(r, rt_mode) for r in runs]
+        [r.signals for r in runs], [reference_design(r, rt_model) for r in runs]
     )
     corrected, n_valid = _median(noise.values)
     raw, _ = _median(noise.raw)
@@ -90,21 +90,21 @@ def _diagnostics(reml, fallback):
     )
 
 
-def select_library_reml(runs, library, rt_mode="amplitude", rho=0.0):
+def select_library_reml(runs, library, rt_model="ConsDurRTMod", rho=0.0):
     """Per-feature library HRF by the package's restricted likelihood.
 
     A feature whose random-effect variance is zero has no likelihood winner:
     the reference HRF already explains its task response, so it keeps that HRF.
     Features without resolved residual signal get no HRF.
     """
-    result = select(runs, library, rt_mode, "reml", rho)
+    result = select(runs, library, rt_model, "reml", rho)
     reml = result.reml
     status = np.array(reml.selection.fit.status)
     fallback = (result.hrf_indices < 0) & (status == "variance_zero")
     ids = np.where(fallback, reml.reference_hrf_id, result.hrf_indices)
     diagnostics = dict(
         _diagnostics(reml, fallback),
-        rt_mode=rt_mode,
+        rt_model=rt_model,
         n_random_effects_per_run=[
             int((partition_events(r.events).category == "valid").sum()) for r in runs
         ],
@@ -114,12 +114,12 @@ def select_library_reml(runs, library, rt_mode="amplitude", rho=0.0):
 
 def fit_library_reml(runs, library, settings):
     """Independent-noise REML selection."""
-    return select_library_reml(runs, library, settings.get("rt_mode", "amplitude"))
+    return select_library_reml(runs, library, settings.get("rt_model", "ConsDurRTMod"))
 
 
 def fit_ar1_reml(runs, library, settings):
     """REML selection after whitening by one pooled training-only AR(1)."""
-    mode = settings.get("rt_mode", "amplitude")
+    mode = settings.get("rt_model", "ConsDurRTMod")
     noise = estimate_noise(runs, mode)
     fitted = select_library_reml(runs, library, mode, noise["rho"])
     fitted.diagnostics["noise"] = noise

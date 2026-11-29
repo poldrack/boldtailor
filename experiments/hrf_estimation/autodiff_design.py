@@ -60,7 +60,7 @@ def _sample(sampling, kernel, normalize):
 def design(unit, item):
     kernel = hrf(unit,item["tr"])
     z = _sample(item["sampling"],kernel,True)@jnp.asarray(item["weights"])
-    if item["mode"] == "duration":
+    if item["mode"] == "ConsDurRTDur":
         rt = (jnp.zeros(z.shape[0]) if item["duration"] is None else
               _sample(item["duration"],kernel,False).sum(axis=1))
         z = z.at[:,4].set(rt)

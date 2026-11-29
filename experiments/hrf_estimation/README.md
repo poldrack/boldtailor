@@ -125,8 +125,15 @@ This changes the models relative to the completed runs described below:
   and is kept as a historical record.
 - A vertex with zero random-effect variance has no likelihood winner; it keeps
   the canonical HRF and its status stays `variance_zero`.
-- `rt_mode="duration"` gives each valid trial its RT as the event duration,
-  with no separate RT regressor.
+- The RT model setting is `rt_model`, named for Mumford et al. (2024):
+  `ConsDurNoRT`, `ConsDurRTMod` (default), `ConsDurRTDur` (fixed-duration
+  conditions plus an RT-long column) or `RTDur` (each valid trial lasts its
+  RT; selection uses the stimulus duration as reference). Design building and
+  package selection give each name the same model. These replace the earlier
+  `rt_mode` values `none`, `amplitude` and `duration` (= `ConsDurRTDur`),
+  which saved outputs and report snapshots still carry; the results notebooks
+  translate them on load. Prepared and autodiff profiles support only
+  `ConsDurRTMod` and `ConsDurRTDur`.
 - An unidentifiable task model is the package's error, not a
   `rank_deficient` status.
 

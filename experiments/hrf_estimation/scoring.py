@@ -29,7 +29,7 @@ def kernel_groups(estimate):
     return groups.values()
 
 
-def score_hrfs(runs, estimate, rt_mode="amplitude"):
+def score_hrfs(runs, estimate, rt_model="ConsDurRTMod"):
     if not runs or len(estimate.kernels) != len(estimate.feature_ids):
         raise ValueError("runs and one kernel per feature are required")
     validate_features(runs, estimate.feature_ids, estimate.brain_axis)
@@ -38,7 +38,7 @@ def score_hrfs(runs, estimate, rt_mode="amplitude"):
         if not np.array_equal(run.feature_ids, estimate.feature_ids):
             raise ValueError("feature identities/order differ from fitted HRFs")
         for kernel, indices in kernel_groups(estimate):
-            parts = build_design(run, kernel, rt_mode)
+            parts = build_design(run, kernel, rt_model)
             rows.extend(_run_scores(run, parts, indices))
     per_run = pd.DataFrame(rows)
     summary = _summarize(per_run, estimate)

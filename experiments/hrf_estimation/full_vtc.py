@@ -13,7 +13,7 @@ from experiments.hrf_estimation.sensitivity import parametric_library
 
 
 def estimator_settings(mode, workers):
-    return dict(rt_mode=mode, n_jobs=workers, prepared=True, verbose=10,
+    return dict(rt_model=mode, n_jobs=workers, prepared=True, verbose=10,
                 lambda_grid=[0, .001, .01, .1, 1], max_starts=4,
                 maxiter=500, maxfun=5000)
 
@@ -23,8 +23,8 @@ def comparison_jobs():
               ("parametriccv", "parametric", ("librarycv",)),
               ("parametricreml", "parametric", ("reml",)),
               ("continuouslbfgsb", "full", ("continuouslbfgsb",))]
-    return [dict(session=session, rt_mode=mode, name=name, library=library, methods=methods)
-            for mode in ("amplitude", "duration") for session in (11, 12)
+    return [dict(session=session, rt_model=mode, name=name, library=library, methods=methods)
+            for mode in ("ConsDurRTMod", "ConsDurRTDur") for session in (11, 12)
             for name, library, methods in groups]
 
 
@@ -52,9 +52,9 @@ def main():
             raise ValueError("matched full-VTC comparison requires exactly 12 runs")
         runs = tuple(load_run(s, vertices, 80) for s in specs)
         brain = nib.load(specs[0].bold_path).header.get_axis(1)
-        destination = args.output / f"session{job['session']}-{job['rt_mode']}-{job['name']}"
+        destination = args.output / f"session{job['session']}-{job['rt_model']}-{job['name']}"
         run_comparison(runs, libraries[job["library"]], brain, destination,
-                       methods=job["methods"], settings=estimator_settings(job["rt_mode"], args.workers))
+                       methods=job["methods"], settings=estimator_settings(job["rt_model"], args.workers))
         print(f"DONE job {index}", flush=True)
 
 

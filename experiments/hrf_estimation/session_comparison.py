@@ -324,14 +324,20 @@ rt_pooled=pd.read_csv(rt_dir/'pooled.tsv',sep='	')
 rt_shape=pd.read_csv(rt_dir/'split_half_shapes.tsv',sep='	')
 rt_between=pd.read_csv(rt_dir/'between_models.tsv',sep='	')
 rt_cross=pd.read_csv(rt_dir/'cross_session_shapes.tsv',sep='	')
-rt_labels={'amplitude':'With RT','none':'Without RT'}
-rt_colors={'amplitude':'tab:blue','none':'tab:orange'}
+# Snapshots predate the Mumford et al. (2024) model names.
+RT_MODEL = {'none': 'ConsDurNoRT', 'amplitude': 'ConsDurRTMod', 'duration': 'ConsDurRTDur'}
+for frame in (rt_summary, rt_pooled, rt_shape, rt_cross):
+    frame['selection_rt'] = frame['selection_rt'].replace(RT_MODEL)
+for frame in (rt_summary, rt_pooled):
+    frame['evaluation_rt'] = frame['evaluation_rt'].replace(RT_MODEL)
+rt_labels={'ConsDurRTMod':'ConsDurRTMod (with RT)','ConsDurNoRT':'ConsDurNoRT (without RT)'}
+rt_colors={'ConsDurRTMod':'tab:blue','ConsDurNoRT':'tab:orange'}
 print(f'RT ablation uses {rt_summary.n_common.iloc[0]:,} matched vertices in every session and evaluation.')
 display(rt_pooled.round(6))
 display_long_output({'application/json':{'kind':'rt_ablation_comparison','records':rt_summary.to_dict('records')}},raw=True)
 display_long_output({'application/json':{'kind':'rt_ablation_shapes','records':rt_shape.to_dict('records')}},raw=True)
 fig,axes=plt.subplots(1,2,figsize=(12,4.2),constrained_layout=True)
-for mode in ['amplitude','none']:
+for mode in ['ConsDurRTMod','ConsDurNoRT']:
     g=rt_summary[(rt_summary.selection_rt==mode)&(rt_summary.evaluation_rt==mode)]
     for ax,metric,title in zip(axes,['r2_full','r2_task_partial'],['Total R²','Partial task R²']):
         ax.plot(g.session,g[metric],marker='o',label=rt_labels[mode],color=rt_colors[mode])
@@ -341,12 +347,12 @@ display_long_output(rt_summary.round(6))
 
 # %%
 fig,axes=plt.subplots(1,2,figsize=(13,4),constrained_layout=True)
-for scoring in ['amplitude','none']:
+for scoring in ['ConsDurRTMod','ConsDurNoRT']:
     data=rt_summary[rt_summary.evaluation_rt.eq(scoring)].pivot(index='session',columns='selection_rt',values='r2_task_partial')
-    axes[0].plot(data.index,100*(data.amplitude-data['none']),marker='o',label='Evaluate '+rt_labels[scoring].lower())
-for selected in ['amplitude','none']:
+    axes[0].plot(data.index,100*(data.ConsDurRTMod-data.ConsDurNoRT),marker='o',label='Evaluate '+rt_labels[scoring].lower())
+for selected in ['ConsDurRTMod','ConsDurNoRT']:
     data=rt_summary[rt_summary.selection_rt.eq(selected)].pivot(index='session',columns='evaluation_rt',values='r2_task_partial')
-    axes[1].plot(data.index,100*(data.amplitude-data['none']),marker='o',label='Select '+rt_labels[selected].lower())
+    axes[1].plot(data.index,100*(data.ConsDurRTMod-data.ConsDurNoRT),marker='o',label='Select '+rt_labels[selected].lower())
 axes[0].set(title='Effect of RT during HRF selection',ylabel='With-RT minus no-RT selection (percentage points)')
 axes[1].set(title='Effect of RT during amplitude refitting',ylabel='With-RT minus no-RT evaluation (percentage points)')
 for ax in axes:
@@ -363,7 +369,7 @@ plt.show()
 
 # %%
 fig,axes=plt.subplots(1,2,figsize=(12,4),constrained_layout=True)
-for mode in ['amplitude','none']:
+for mode in ['ConsDurRTMod','ConsDurNoRT']:
     data=rt_shape[rt_shape.selection_rt.eq(mode)]
     axes[0].plot(data.session,data.median_curve_r,marker='o',label=rt_labels[mode],color=rt_colors[mode])
 axes[1].plot(rt_between.session,rt_between.median_curve_r,marker='o',color='tab:green')
@@ -375,7 +381,7 @@ plt.show()
 with np.load(rt_dir/'mean_shapes.npz') as data:
     rt_curves=data['curves'];rt_times=data['times']
 fig,axes=plt.subplots(1,2,figsize=(12,4),sharey=True,constrained_layout=True)
-for i,mode in enumerate(['amplitude','none']):
+for i,mode in enumerate(['ConsDurRTMod','ConsDurNoRT']):
     for j,session in enumerate(range(10,20)):
         axes[i].plot(rt_times,rt_curves[i,j],color=plt.get_cmap('viridis')(j/9),lw=1.2)
     axes[i].axhline(0,color='0.5',lw=.7)
@@ -386,7 +392,7 @@ plt.show()
 # %%
 fig,axes=plt.subplots(1,2,figsize=(12,5),constrained_layout=True)
 rt_min=float(rt_cross.median_curve_r.min())
-for ax,mode in zip(axes,['amplitude','none']):
+for ax,mode in zip(axes,['ConsDurRTMod','ConsDurNoRT']):
     data=rt_cross[rt_cross.selection_rt.eq(mode)].pivot(index='session_a',columns='session_b',values='median_curve_r')
     im=ax.imshow(data,vmin=min(.9,rt_min),vmax=1,cmap='viridis')
     ax.set(title=rt_labels[mode],xlabel='Session',ylabel='Session',xticks=range(10),yticks=range(10))

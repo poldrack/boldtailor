@@ -38,7 +38,7 @@ def _energy(runs, feature):
     return energy if energy > 64 * np.finfo(float).eps * raw else 0.0
 
 
-def profile_loss(runs, feature, parameters, rt_mode="amplitude"):
+def profile_loss(runs, feature, parameters, rt_model="ConsDurRTMod"):
     energy = _energy(runs, feature)
     if energy == 0:
         return np.nan
@@ -49,7 +49,7 @@ def profile_loss(runs, feature, parameters, rt_mode="amplitude"):
     kernel = HrfCandidate(0, "double_gamma", tuple(parameters))
     sse = 0.0
     for run in runs:
-        parts = build_design(run, kernel, rt_mode)
+        parts = build_design(run, kernel, rt_model)
         matrix = np.column_stack([parts.nuisance, parts.junk, parts.task])
         error, _ = residuals(matrix, run.signals[:, feature])
         sse += np.sum(error**2)
@@ -73,7 +73,7 @@ def _starts(runs, feature, library, settings, losses=None):
     if not candidates:
         raise ValueError("initial library has no bounded double-gamma candidates")
     losses = losses if losses is not None else [
-        profile_loss(runs, feature, p, settings.get("rt_mode", "amplitude"))
+        profile_loss(runs, feature, p, settings.get("rt_model", "ConsDurRTMod"))
         for p in candidates
     ]
     order = np.argsort(losses)
@@ -91,7 +91,7 @@ def _optimize_feature(runs, feature, library, settings, prepared=None, losses=No
 
     def objective(unit):
         if prepared is None:
-            loss = profile_loss(runs, feature, _decode(unit), settings.get("rt_mode", "amplitude"))
+            loss = profile_loss(runs, feature, _decode(unit), settings.get("rt_model", "ConsDurRTMod"))
         else:
             from experiments.hrf_estimation.prepared import prepared_loss
             loss = prepared_loss(prepared, feature, _decode(unit))
@@ -174,7 +174,7 @@ def fit_continuous(runs, settings):
         from experiments.hrf_estimation.autodiff import environment
         details["autodiff_environment"] = environment()
     details.update(
-        _shape_diagnostics(runs, kernels, settings.get("rt_mode", "amplitude"))
+        _shape_diagnostics(runs, kernels, settings.get("rt_model", "ConsDurRTMod"))
     )
     status = [
         "rank_deficient" if rank is not None and rank < 3 else state
@@ -231,7 +231,7 @@ def _fit_features(runs, library, settings):
 
     prepared = losses = None
     if settings.get("prepared", True):
-        prepared = prepare_profile(runs, settings.get("rt_mode", "amplitude"))
+        prepared = prepare_profile(runs, settings.get("rt_model", "ConsDurRTMod"))
         losses = library_losses(prepared, _parameters(library))
     jobs = int(settings.get("n_jobs", 1))
     runtime = {}

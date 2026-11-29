@@ -16,7 +16,7 @@ from experiments.hrf_estimation.provenance import file_hash, completion_record
 def crossed_scores(runs, fits, label):
     tables = []
     for selection, estimate in fits.items():
-        for evaluation in ("amplitude", "none"):
+        for evaluation in ("ConsDurRTMod", "ConsDurNoRT"):
             score = score_hrfs(runs, estimate, evaluation).summary.reset_index()
             tables.append(score.assign(selection_rt=selection, evaluation_rt=evaluation, evaluation=label))
     return pd.concat(tables, ignore_index=True)
@@ -42,7 +42,7 @@ def run_session(root, session):
     brain = nib.load(specs[0].bold_path).header.get_axis(1)
     library = default_hrf_library()
     folder = root/f"outputs/reml-rt-ablation/session{session}"
-    run_comparison(runs, library, brain, folder, methods=("reml",), settings={"rt_mode":"none"})
+    run_comparison(runs, library, brain, folder, methods=("reml",), settings={"rt_model":"ConsDurNoRT"})
     manifest = json.loads((folder/"manifest.json").read_text())
     for key in ("input_fingerprint", "library_fingerprint", "splits"):
         assert manifest[key] == previous[key], key
@@ -56,7 +56,7 @@ def run_session(root, session):
         old = next(source.glob(f"*desc-reml{label}_hrf.npz"))
         assert file_hash(old) == record["artifact_hashes"][str(old.relative_to(root))]
         new = next(folder.glob(f"*desc-reml{label}_hrf.npz"))
-        fits = {"amplitude":load_fit(old,train,library), "none":load_fit(new,train,library)}
+        fits = {"ConsDurRTMod":load_fit(old,train,library), "ConsDurNoRT":load_fit(new,train,library)}
         tables.append(crossed_scores(test,fits,label))
         hashes[str(old.relative_to(root))] = file_hash(old)
     pd.concat(tables).to_csv(folder/"crossed_scores.tsv.gz",sep="\t",index=False)

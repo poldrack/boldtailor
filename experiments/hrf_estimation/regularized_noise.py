@@ -70,7 +70,7 @@ def fit_grouped(runs, library, rho, verbose=False):
         raise ValueError("one finite stationary rho per vertex required")
     if verbose:
         print(f"REML: {len(library.candidates)} candidates, {len(np.unique(rho))} rho groups", flush=True)
-    return select_library_reml(runs, library, "amplitude", rho)
+    return select_library_reml(runs, library, "ConsDurRTMod", rho)
 
 
 def _acf(error):

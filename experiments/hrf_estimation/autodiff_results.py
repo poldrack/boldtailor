@@ -36,6 +36,9 @@ if root is None:
     raise FileNotFoundError('Run this notebook inside the boldtailor checkout containing reports/autodiff_benchmark_session11.tsv')
 data_path = root / 'experiments/hrf_estimation/reports/autodiff_benchmark_session11.tsv'
 results = pd.read_csv(data_path, sep='\t')
+# Snapshots predate the Mumford et al. (2024) model names.
+RT_MODEL = {'none': 'ConsDurNoRT', 'amplitude': 'ConsDurRTMod', 'duration': 'ConsDurRTDur'}
+results['mode'] = results['mode'].replace(RT_MODEL)
 assert not results.duplicated(['mode', 'gradient', 'feature_id']).any()
 assert results['status'].eq('ok').all()
 plt.rcParams.update({'figure.dpi': 120, 'axes.spines.top': False, 'axes.spines.right': False})
@@ -66,14 +69,14 @@ summary = results.groupby(['mode', 'gradient'], sort=False).agg(
     function_evaluations=('function_evaluations', 'sum'),
     vertices=('feature_id', 'nunique'))
 assert results.groupby(['mode', 'gradient']).fit_seconds.nunique().eq(1).all()
-for mode in ['amplitude', 'duration']:
+for mode in ['ConsDurRTMod', 'ConsDurRTDur']:
     reference = summary.loc[(mode, 'finite_difference'), 'fit_seconds']
     summary.loc[mode, 'speedup'] = reference / summary.loc[mode, 'fit_seconds'].to_numpy()
 display(summary.round(3))
 
 fig, axes = plt.subplots(1, 2, figsize=(11, 4), constrained_layout=True)
 for ax, metric, title in zip(axes, ['fit_seconds', 'function_evaluations'], ['Eight-vertex fitting time (s)', 'Total function evaluations']):
-    values = summary[metric].unstack('gradient').reindex(index=['amplitude', 'duration'], columns=backends)
+    values = summary[metric].unstack('gradient').reindex(index=['ConsDurRTMod', 'ConsDurRTDur'], columns=backends)
     values.plot.bar(ax=ax, color=colors, rot=0)
     ax.set(title=title, xlabel='RT model', ylabel=title)
     ax.legend(labels, fontsize=8)
@@ -97,24 +100,24 @@ differences = pd.concat(comparisons, ignore_index=True)
 display(differences.groupby(['mode', 'gradient'])[metrics].agg(lambda x: x.abs().max()).style.format('{:.3e}'))
 
 fig, axes = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
-for ax, mode in zip(axes, ['amplitude', 'duration']):
+for ax, mode in zip(axes, ['ConsDurRTMod', 'ConsDurRTDur']):
     x = reference.loc[mode, 'r2_task_partial']
     y = results.query("mode == @mode and gradient == 'autodiff_cold'").set_index('feature_id').loc[x.index, 'r2_task_partial']
     limits = [min(x.min(), y.min()) - .02, max(x.max(), y.max()) + .02]
     ax.plot(limits, limits, '--', color='0.5', linewidth=1)
     ax.scatter(x, y, color=colors[1], s=45)
-    ax.set(title=f'RT {mode}', xlabel='Finite differences: partial task R²', ylabel='Autodiff: partial task R²', xlim=limits, ylim=limits)
+    ax.set(title=mode, xlabel='Finite differences: partial task R²', ylabel='Autodiff: partial task R²', xlim=limits, ylim=limits)
 plt.show()
 
 # %%
 fig, axes = plt.subplots(1, 2, figsize=(11, 4), constrained_layout=True)
-for ax, mode in zip(axes, ['amplitude', 'duration']):
+for ax, mode in zip(axes, ['ConsDurRTMod', 'ConsDurRTDur']):
     selected = differences.query("mode == @mode and gradient == 'autodiff_cold'")
     ax.axhline(0, color='0.5', linewidth=1)
     ax.scatter(np.arange(len(selected)), selected.r2_task_partial, color=colors[1])
     ax.set_xticks(np.arange(len(selected)), selected.feature_id.astype(str), rotation=55, ha='right')
     ax.ticklabel_format(axis='y', style='sci', scilimits=(0, 0))
-    ax.set(title=f'RT {mode}: paired score differences', xlabel='VTC vertex ID', ylabel='Autodiff − finite differences: partial task R²')
+    ax.set(title=f'{mode}: paired score differences', xlabel='VTC vertex ID', ylabel='Autodiff − finite differences: partial task R²')
 plt.show()
 
 # %% [markdown]

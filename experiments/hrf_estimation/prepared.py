@@ -18,8 +18,8 @@ def _sampling(events, times):
 
 
 def prepare_profile(runs, mode):
-    if mode not in ("amplitude", "duration"):
-        raise ValueError("rt_mode must be amplitude or duration")
+    if mode not in ("ConsDurRTMod", "ConsDurRTDur"):
+        raise ValueError("prepared profiles support ConsDurRTMod or ConsDurRTDur")
     return tuple(_prepare_run(run, mode) for run in runs)
 
 
@@ -64,7 +64,7 @@ def _sampled_response(sampling, kernel, normalize):
 def event_design(item, candidate):
     kernel = candidate.kernel(item["tr"], OVERSAMPLING)
     z = _sampled_response(item["sampling"], kernel, True) @ item["weights"]
-    if item["mode"] == "duration":
+    if item["mode"] == "ConsDurRTDur":
         z[:, 4] = (0 if item["duration"] is None else
                    _sampled_response(item["duration"], kernel, False).sum(axis=1))
     return z

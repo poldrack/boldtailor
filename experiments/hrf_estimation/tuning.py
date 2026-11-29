@@ -28,7 +28,7 @@ def choose_regularization(runs, settings):
             # fit_continuous rebuilds its library reference using this inner train only.
             estimate = fit_continuous(train, {**settings, "lambda": float(strength)})
             result = score_hrfs(
-                (runs[held_out],), estimate, settings.get("rt_mode", "amplitude")
+                (runs[held_out],), estimate, settings.get("rt_model", "ConsDurRTMod")
             )
             folds.append(result.summary.r2_task_partial.to_numpy())
         scores.append(folds)

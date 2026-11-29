@@ -7,6 +7,19 @@ from nilearn.glm.first_level import compute_regressor
 
 from boldtailor._hrf_design import trial_regressors, OVERSAMPLING
 
+# Mumford et al. (2024) RT models; LEGACY_RT_MODES maps the labels that saved
+# outputs from before the rename still carry.
+RT_MODELS = ("ConsDurNoRT", "ConsDurRTMod", "ConsDurRTDur", "RTDur")
+LEGACY_RT_MODES = dict(
+    none="ConsDurNoRT", amplitude="ConsDurRTMod", duration="ConsDurRTDur"
+)
+
+
+def check_rt_model(rt_model):
+    if rt_model not in RT_MODELS:
+        raise ValueError(f"rt_model must be one of {RT_MODELS}, got {rt_model!r}")
+    return rt_model
+
 
 @dataclass(frozen=True)
 class DesignParts:
@@ -45,21 +58,32 @@ def partition_events(events):
     return table
 
 
-def build_design(run, kernel, rt_mode="amplitude"):
-    if rt_mode not in ("amplitude", "duration", "none"):
-        raise ValueError("rt_mode must be amplitude, duration, or none")
+def build_design(run, kernel, rt_model="ConsDurRTMod"):
+    """Condition, RT and junk columns for one of the Mumford RT models.
+
+    Fixed-duration trials are scaled to unit peak per trial. RT-long events
+    (the ConsDurRTDur RT column and the RTDur conditions) are unit-height
+    boxcars convolved without normalization, so their response grows with RT.
+    """
+    check_rt_model(rt_model)
     events = partition_events(run.events)
     trial_matrix = trial_regressors(events, run.frame_times, kernel)
     valid = events.category.to_numpy() == "valid"
-    task = np.column_stack(
-        [
-            trial_matrix[:, valid & (events.trial_type.to_numpy() == level)].sum(axis=1)
-            for level in (0, 1)
-        ]
-    )
+    levels = events.trial_type.to_numpy()
+    if rt_model == "RTDur":
+        task = np.column_stack(
+            [
+                _rt_epochs(run.frame_times, events, valid & (levels == level), kernel)
+                for level in (0, 1)
+            ]
+        )
+    else:
+        task = np.column_stack(
+            [trial_matrix[:, valid & (levels == level)].sum(axis=1) for level in (0, 1)]
+        )
     names = ("trial_type_0", "trial_type_1")
-    if rt_mode != "none":
-        rt = _rt_column(run.frame_times, events, trial_matrix, valid, kernel, rt_mode)
+    if rt_model in ("ConsDurRTMod", "ConsDurRTDur"):
+        rt = _rt_column(run.frame_times, events, trial_matrix, valid, kernel, rt_model)
         task = np.column_stack([task, rt])
         names += ("response_time",)
     junk = np.column_stack(
@@ -73,13 +97,24 @@ def build_design(run, kernel, rt_mode="amplitude"):
     )
 
 
-def _rt_column(times, events, trial_matrix, valid, kernel, mode):
-    if not valid.any():
-        return np.zeros(len(times))
-    if mode == "amplitude":
+def _rt_column(times, events, trial_matrix, valid, kernel, rt_model):
+    if rt_model == "ConsDurRTMod":
+        if not valid.any():
+            return np.zeros(len(times))
         return trial_matrix[:, valid] @ events.response_time.to_numpy()[valid]
+    return _rt_epochs(times, events, valid, kernel)
+
+
+def _rt_epochs(times, events, selected, kernel):
+    """Unit-height events lasting each selected trial's RT, unnormalized."""
+    if not selected.any():
+        return np.zeros(len(times))
     condition = np.array(
-        [events.onset[valid], events.response_time[valid], np.ones(valid.sum())]
+        [
+            events.onset[selected],
+            events.response_time[selected],
+            np.ones(selected.sum()),
+        ]
     )
     values, _ = compute_regressor(
         condition, kernel.kernel, times, oversampling=OVERSAMPLING
