@@ -2,8 +2,10 @@
 
 import base64
 import json
+from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -620,3 +622,28 @@ def test_rt_duration_model_runs_every_stage(four_runs, settings_for, tmp_path):
     )
     assert metadata["settings"]["rt_model"] == "ConsDurRTDur"
     assert metadata["regressors"][1] == "response_time_duration"
+
+
+def test_surface_maps_include_delta_r2_differences_for_every_fitted_pair():
+    """List the signed ΔR² difference panel after GLM R², pairing GLM and beta-series models."""
+
+    def r2(delta):
+        return np.array([[0.5, 0.5], [0.4, 0.4], delta])
+
+    glms = {
+        "CanonicalGLM": {"r2": r2([0.1, 0.2])},
+        "OptimizedGLM": {"r2": r2([0.3, 0.1])},
+    }
+    models = {
+        "CanonicalTrialOLS": SimpleNamespace(fit={"r2": r2([0.0, 0.0]), "rt": None}),
+        "OptimizedTrialOLS": SimpleNamespace(fit={"r2": r2([0.2, -0.1]), "rt": None}),
+        "OptimizedTrialRidge": SimpleNamespace(fit={"r2": r2([0.9, 0.9]), "rt": None}),
+    }
+    panels = workflow_run._surface_maps(glms, models, None)
+    names = [name for name, _, _ in panels]
+    assert names[:2] == ["GLMR2Surface", "DeltaR2DifferenceSurface"]
+    name, rows, statistic = panels[1]
+    assert statistic == "delta_r2_difference"
+    assert list(rows) == ["GLM", "TrialOLS"]
+    np.testing.assert_allclose(rows["GLM"], [0.2, -0.1])
+    np.testing.assert_allclose(rows["TrialOLS"], [0.2, -0.1])
