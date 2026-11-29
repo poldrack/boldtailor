@@ -9,6 +9,7 @@ from boldtailor.publication import publish_artifact_set
 from boldtailor.reliability import SUMMARY_NAMES, finite_mean
 from boldtailor.cifti import scalar_artifact
 from boldtailor.workflow.artifacts import figure_artifact, json_artifact, table_artifact
+from .multisession_inputs import GLM_UNITS
 
 SUMMARY_STATS = (
     "canonical_mean",
@@ -115,9 +116,7 @@ def _metadata(loaded, sources):
         library_fingerprint=loaded["library"].fingerprint,
         metrics=list(loaded["metrics"]),
         glm_metrics=list(loaded["glm_metrics"]),
-        glm_units=dict(
-            task="native signal units", response_time="native signal units per second"
-        ),
+        glm_units={name: GLM_UNITS[name] for name in loaded["glm_metrics"]},
         glm_interpretation="Equal-session means of conventional GLM coefficients, not t statistics or significance maps. Optimized minus canonical is a signed coefficient change, not a measure of prediction accuracy.",
         direction="optimized minus canonical within each session",
         aggregation="equal session weights on matched finite model values; at least two sessions",

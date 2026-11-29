@@ -147,7 +147,8 @@ The full workflow notebook sets `rt_model="ConsDurRTDur"` (Mumford et al. 2024):
 (unit-height events at the trial onsets lasting each trial's RT) instead of the
 amplitude modulator below, in HRF selection and in both GLMs. Set
 `rt_model="ConsDurRTMod"`, or remove the key, for the detected model described
-next; the other two notebooks use that detected model.
+next. The multi-session notebook also sets `rt_model="ConsDurRTDur"`; the
+session HRF reliability notebook uses the detected model.
 
 The task model is detected from the event columns; for NSD the conventional GLMs fit these predictors jointly, without
 orthogonalization:
@@ -406,6 +407,14 @@ existing results instead. `analysis_config` supplies fitting overrides; otherwis
 scientific settings inherit from the first completed session. Conflicting
 settings, axes, or libraries fail explicitly rather than mixing analyses.
 
+Every session uses `rt_model="ConsDurRTDur"` (set `rt_model="ConsDurRTMod"` for
+RT amplitude modulation, or `None` to inherit the completed sessions' model).
+`rt_model`, `event_scaling`, and `reference_duration` are inherited and checked
+like the other scientific settings, so sessions saved with another RT model, or
+before `rt_model` existed, stop the notebook rather than being refitted or
+pooled: use a separate `output_root` for the new analysis. `ConsDurNoRT`
+outputs have no RT effect to pair and are rejected on loading.
+
 The notebook compares full HRF curves, without temporal shifts, for every session
 pair at each grayordinate. It also computes **within-session optimized-minus-
 canonical differences** in mean trial beta, descriptive task t, task-added ΔR²,
@@ -428,10 +437,14 @@ NaN. The sequential cortical map is saved as a PNG, and
 `desc-multisessionHRF_stat-peaktime.dscalar.nii` stores both the mean and count.
 
 Section 3b loads saved conventional GLM effect maps to show **mean task amplitude**
-and **mean RT slope** across sessions. Each figure contains canonical, optimized,
+and the **mean RT effect** across sessions, pairing `task` with the RT regressor
+the sessions fitted: the `response_time_duration` response under ConsDurRTDur
+(figure `GLMResponseTimeDuration`) or the `response_time` slope under
+ConsDurRTMod (figure `GLMResponseTime`). Each figure contains canonical, optimized,
 and optimized-minus-canonical maps on a shared signed scale. Both models use the
-same finite sessions at each location, with at least two required. Task effects
-are in native signal units and RT slopes in native signal units per second;
+same finite sessions at each location, with at least two required. Task and
+RT-duration effects are in native signal units for an event of the reference
+duration, and RT slopes in native signal units per second;
 these are descriptive coefficients, not t statistics. The corresponding means,
 deltas, SDs, positive fractions, and session counts are exported as
 `desc-multisessionGLM_stat-...` CIFTIs. Loading also validates the GLM scalar names

@@ -318,7 +318,9 @@ def test_glm_figures_name_the_rt_regressor_that_was_fitted(
 
     def surface(maps, brain, meshes, *, label, title):
         calls.append((label, title, maps))
-        return Figure()
+        figure = Figure()
+        figure.subplots()
+        return figure
 
     monkeypatch.setattr(plots, "comparison_surface", surface)
     figures = plots.glm_effect_figures(result, brain, meshes=None)

@@ -14,6 +14,21 @@ METRIC_LABELS = dict(
     rt_abs_r="Absolute beta–RT r",
 )
 
+# Figure key, title and colorbar label for each paired GLM coefficient.
+GLM_FIGURES = dict(
+    task=("GLMTask", "Mean task response", "Native signal units"),
+    response_time=(
+        "GLMResponseTime",
+        "Mean RT effect",
+        "Native signal units per second",
+    ),
+    response_time_duration=(
+        "GLMResponseTimeDuration",
+        "Mean RT-duration response",
+        "Native signal units (reference-duration event)",
+    ),
+)
+
 
 def beta_change_figure(result):
     estimators, metrics = list(result["beta"]), result["metrics"]
@@ -58,18 +73,9 @@ def peak_time_surface(result, brain, meshes):
 
 def glm_effect_figures(result, brain, meshes):
     """Plot matched session means and signed coefficient changes on shared scales."""
-    definitions = (
-        ("task", "GLMTask", "Mean task response", "Native signal units"),
-        (
-            "response_time",
-            "GLMResponseTime",
-            "Mean RT effect",
-            "Native signal units per second",
-        ),
-    )
     figures = {}
-    for metric, key, title, units in definitions:
-        row = result["glm_metrics"].index(metric)
+    for row, metric in enumerate(result["glm_metrics"]):
+        key, title, units = GLM_FIGURES[metric]
         maps = {
             label: result["glm"][stat][row]
             for label, stat in (

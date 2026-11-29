@@ -22,6 +22,12 @@
 # 2. How does HRF optimization change mean trial beta, descriptive task t,
 #    task-added BOLD ΔR², and within-run beta–RT associations at that grayordinate?
 #
+# Every session uses the task model named by `rt_model`, with the labels of Mumford
+# et al. (2024). This notebook uses **ConsDurRTDur**: a fixed-duration **task**
+# regressor per presentation, an RT-duration regressor **response_time_duration**
+# (unit-height events at the same onsets lasting each trial's RT), and reference-coded
+# **trial_type**. The same model selects HRFs and fits both GLMs in each session.
+#
 # Completed session results are reused. **Missing sessions are fitted automatically**
 # by running the package workflow (`boldtailor.workflow.run.run_workflow`) for each session. With the
 # default 533-HRF library and fractional CV, this can be a long computation. Each completed
@@ -38,10 +44,17 @@
 # directory for these settings) locates the existing single-session derivatives and receives aggregate
 # outputs under `sub-07/func/`. Change `sessions` to select a different set.
 #
+# `rt_model` chooses how response time enters the task model: `"ConsDurRTDur"` (RT
+# duration, used here), `"ConsDurRTMod"` (RT amplitude modulation), or `None` to inherit
+# the model of the existing sessions. `"ConsDurNoRT"` has no RT effect to compare and
+# is not supported by this notebook.
+#
 # `analysis_config` forwards optional fitting settings (for example `n_jobs`,
 # `block_size`, `hrf_n_samples`, `ridge_mode`, or `max_grayordinates`). Scientific
 # settings inherit from the first existing session; without one, the single-session
-# workflow defaults apply. Conflicting settings stop before fitting.
+# workflow defaults apply. Conflicting settings stop before fitting: sessions saved
+# with another RT model (or before `rt_model` existed) are not refitted or mixed in,
+# so give this analysis its own `output_root` when such results already exist.
 # Default comparisons are OLS and fractional CV; use `estimators=["OLS"]` for OLS only.
 #
 
@@ -87,6 +100,8 @@ config = dict(
     subject="sub-07",
     sessions=[f"ses-nsd{i}" for i in range(10, 20)],
     estimators=["OLS", "FractionalCV"],
+    # RT model of every session: "ConsDurRTDur", "ConsDurRTMod", or None to inherit
+    rt_model="ConsDurRTDur",
     fit_missing=True,
     analysis_config={},
     surface_maps=True,
@@ -95,8 +110,14 @@ config = dict(
     save_results=True,
 )
 config.update(globals().get("NSD_MULTI_CONFIG", {}))
+requested = {} if config["rt_model"] is None else {"rt_model": config["rt_model"]}
 fit_config = resolve_paths(
-    {**config["analysis_config"], **nsd_paths(config), "subject": config["subject"]},
+    {
+        **requested,
+        **config["analysis_config"],
+        **nsd_paths(config),
+        "subject": config["subject"],
+    },
     config["sessions"],
 )
 config.update(
@@ -217,17 +238,25 @@ else:
 # %% [markdown]
 # ## 3b. Mean task response and RT effect across sessions
 #
-# These conventional GLM coefficient maps show the **mean task response** and
-# **mean RT slope**, separately from the single-trial beta summaries below.
+# These conventional GLM coefficient maps show the **mean task response** and the
+# **mean RT effect**, separately from the single-trial beta summaries below.
 # Each figure shows canonical-HRF, optimized-HRF, and **optimized − canonical**
-# maps on a shared, zero-centered color scale. Task coefficients use native signal
-# units; RT coefficients use native signal units per second of response time.
+# maps on a shared, zero-centered color scale.
+#
+# Under ConsDurRTDur the RT effect is the **RT-duration response**: the coefficient
+# of `response_time_duration`, in native signal units for an event of the reference
+# duration, like the task coefficient (both are scaled by time on task). The task
+# coefficient is the fixed-duration response on trial_type 0 trials beyond what the
+# RT-duration regressor explains, with the missing-RT indicator zero in runs that
+# include it. Under ConsDurRTMod the RT effect is instead the slope of the
+# uncentered `response_time` modulator, in native signal units per second, and the
+# task coefficient is the response at zero RT modulation. The figure and its saved
+# map are named for the regressor that was fitted.
 #
 # At each grayordinate, each effect uses the same sessions with finite values for
 # both models, weighted equally, and requires at least two matched sessions.
 # The delta is the mean within-session coefficient difference. Missing locations
-# remain gray. Modulators are uncentered: the task coefficient is the response on trial_type 0
-# trials at zero RT modulation, with the missing-RT indicator zero in runs that include it.
+# remain gray.
 #
 # These are unthresholded effect estimates, not significance maps. Positive deltas
 # mean a more positive coefficient, not necessarily a stronger effect or better
@@ -265,6 +294,9 @@ else:
 # SDs of paired changes, and the fraction of sessions with a positive change are
 # exported. Native beta units can differ in scale across sessions; standardized t,
 # ΔR², and RT correlations provide complementary views.
+#
+# The beta–RT rows are descriptive within-run correlations of single-trial betas with
+# response time; they are computed whichever way `rt_model` enters RT in the GLMs.
 #
 # OLS isolates the HRF change from ridge regularization. Fractional-CV models select
 # fractions separately for canonical and optimized HRFs, so their differences include
@@ -321,7 +353,7 @@ else:
 #
 # Aggregate CIFTIs preserve all grayordinate positions, including NaNs and contribution
 # counts. Files include every HRF session-pair correlation, paired beta summaries,
-# per-session changes, GLM task/RT coefficient means and deltas, tables, figures,
+# per-session changes, GLM task and RT-duration coefficient means and deltas, tables, figures,
 # and metadata with source-file hashes.
 # Only `desc-multisession...` aggregate outputs are replaced on rerun; the contributing
 # single-session outputs are preserved. Set `save_results=False` to skip publication.

@@ -16,6 +16,9 @@ from .nsd_settings import nsd_paths, nsd_settings
 SCIENCE_SETTINGS = (
     "task",
     "modulators",
+    "rt_model",
+    "event_scaling",
+    "reference_duration",
     "max_grayordinates",
     "encoding_mode",
     "ridge_mode",

@@ -16,7 +16,12 @@ from boldtailor.workflow.export_cifti import R2_NAMES
 from .session_hrf_cache import MAP_NAMES as HRF_NAMES
 
 METRICS = ("mean_beta", "task_t", "task_delta_r2", "rt_r", "rt_abs_r")
-GLM_METRICS = ("task", "response_time")
+GLM_UNITS = {
+    "task": "native signal units",
+    "response_time": "native signal units per second",
+    "response_time_duration": "native signal units for an event of the reference duration",
+}
+RT_REGRESSORS = ("response_time", "response_time_duration")
 ESTIMATORS = ("OLS", "FractionalCV", "RidgeCV", "Ridge")
 TASK = "nsdcore"
 
@@ -86,11 +91,25 @@ def _beta(paths, brain, descriptor):
     return np.stack([activation[0], activation[1], r2[2], rt[0], np.abs(rt[0])])
 
 
-def _glm_effects(path, brain, metadata):
+def glm_metrics(regressors):
+    """Task and the one RT regressor the session's task model fitted.
+
+    ConsDurRTMod saves the ``response_time`` slope and ConsDurRTDur the
+    ``response_time_duration`` response; ConsDurNoRT has no RT effect to pair.
+    """
+    fitted = [name for name in RT_REGRESSORS if name in regressors]
+    if "task" not in regressors or len(fitted) != 1:
+        raise ValueError(
+            "Saved GLM needs task and one response-time regressor "
+            f"({' or '.join(RT_REGRESSORS)}), not {list(regressors)}"
+        )
+    return ("task", fitted[0])
+
+
+def _glm_effects(path, brain, regressors, metrics):
     """Task and RT effect maps, read with the session's saved regressor names."""
-    regressors = list(metadata["regressors"])
     effects = read_scalar(path, brain, regressors)
-    return effects[[regressors.index(name) for name in GLM_METRICS]]
+    return effects[[regressors.index(name) for name in metrics]]
 
 
 def load_one_session(output, subject, session, estimators):
@@ -103,6 +122,8 @@ def load_one_session(output, subject, session, estimators):
     brain = nib.load(paths["HRFAll", "selection"]).header.get_axis(1)
     ids = read_scalar(paths["HRFAll", "selection"], brain, HRF_NAMES)[0]
     library_indices(ids, len(library.curves))
+    regressors = list(metadata["regressors"])
+    metrics = glm_metrics(regressors)
     return dict(
         session=session,
         brain=brain,
@@ -110,8 +131,11 @@ def load_one_session(output, subject, session, estimators):
         metadata=metadata,
         hrf_indices=ids,
         sources=list(paths.values()),
+        glm_metrics=metrics,
         glm={
-            prefix: _glm_effects(paths[prefix + "GLM", "effects"], brain, metadata)
+            prefix: _glm_effects(
+                paths[prefix + "GLM", "effects"], brain, regressors, metrics
+            )
             for prefix in ("Canonical", "Optimized")
         },
         beta={
@@ -129,6 +153,8 @@ def _compatible(first, other, estimators):
         raise ValueError("Sessions have different grayordinate axes")
     if other["library"].fingerprint != first["library"].fingerprint:
         raise ValueError("Sessions must use the same HRF library")
+    if other["glm_metrics"] != first["glm_metrics"]:
+        raise ValueError("Sessions use different GLM regressors")
     keys = (
         "noise_model",
         "trimming",
@@ -169,5 +195,5 @@ def load_sessions(output, subject, sessions, *, estimators=("OLS", "FractionalCV
         library=records[0]["library"],
         records=records,
         metrics=METRICS,
-        glm_metrics=GLM_METRICS,
+        glm_metrics=records[0]["glm_metrics"],
     )
