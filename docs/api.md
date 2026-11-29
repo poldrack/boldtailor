@@ -504,7 +504,7 @@ and `compile_trial_run` (`boldtailor.single_trial`).
 | --- | --- | --- |
 | `WorkflowSettings` | `boldtailor.workflow.settings` | Validated session workflow settings (`to_dict()`, `from_dict()`, `build_library()`, `selection_options()`) |
 | `run_workflow(settings)` / `describe_inputs(settings)` | `boldtailor.workflow.run` | Run enabled stages and publish `WorkflowResult`, or return the dry-run plan and `problems` |
-| `detect_task_model`, `task_model_notes`, `observed_levels` | `boldtailor.task_detection` | Infer or validate `TaskModel` modulators from per-run event tables |
+| `detect_task_model`, `task_model_notes`, `observed_levels` | `boldtailor.task_detection` | Infer or validate `TaskModel` modulators from per-run event tables; `detect_task_model(..., rt_model=)` takes a name from `RT_MODELS` (`ConsDurNoRT`, `ConsDurRTMod`, `ConsDurRTDur`) to choose how `response_time` enters |
 | `load_session`, `WorkflowRun`, `InputError`, `selection_task_model`, `validate_glm_events`, `glm_model`, `make_blocks`, `block_signals`, `load_block`, `run_summary`, `min_runs_per_half` | `boldtailor.workflow.inputs` | Session loading, confound/event validation, non-constant block partitioning, and run-count rules |
 | `discover_runs`, `load_runs`, `load_inputs`, `select_confounds`, `run_sources`, `source_ref`, `odd_even_parity`, `reaction_times`, `bids_label`, `input_paths` | `boldtailor.workflow.files` | BIDS + fMRIPrep file discovery, confound selection, and source-reference construction |
 | `select_hrfs`, `fit_glms`, `fit_beta_series` | `boldtailor.workflow.analysis` | Blockwise HRF selection, conventional GLM fitting, and fixed-penalty beta-series fitting |

@@ -9,7 +9,7 @@ from boldtailor._hrf_design import event_normalization
 from boldtailor.reliability import CORRELATION_NAMES
 from boldtailor.trial_encoding import encoding_metadata
 from boldtailor.workflow.hrf_maps import reml_record
-from boldtailor.workflow.inputs import selection_task_model
+from boldtailor.workflow.inputs import models_response_time, selection_task_model
 from boldtailor.workflow.tables import (
     hrf_boundary_summary,
     ridge_boundary_summary,
@@ -207,13 +207,26 @@ _CATEGORICAL_CODING = (
 )
 
 
+def _duration_clause(task_model):
+    names = [
+        m.regressor_names[0] for m in task_model.modulators if m.kind == "duration"
+    ]
+    if not names:
+        return ""
+    return (
+        f" Duration regressors ({', '.join(names)}) add unit-height events at the "
+        "same onsets lasting the column's value."
+    )
+
+
 def _task_model_description(task_model):
-    columns = [m.column for m in task_model.modulators]
+    columns = [m.column for m in task_model.modulators if m.kind != "duration"]
     modulated = f" modulated by {', '.join(columns)}" if columns else ""
     return (
         f"One task regressor per presentation{modulated}. Modulators are "
         "uncentered; the task contrast is the response at numeric modulator "
         "value zero and at each categorical modulator's reference level."
+        f"{_duration_clause(task_model)}"
     )
 
 
@@ -227,9 +240,18 @@ def _categorical_prose(task_model):
     }
 
 
-def _response_time_prose():
+_RT_AMPLITUDE = dict(
+    response_time="Positive finite seconds, uncentered; zero modulation for unavailable RT; coefficient per second"
+)
+_RT_DURATION = dict(
+    response_time_duration="Unit-height events at the trial onsets lasting response_time (positive finite seconds), beside the fixed-duration task events and scaled by time on task like them; zero height for unavailable RT; coefficient is the response to an event of the reference duration"
+)
+
+
+def _response_time_prose(task_model):
+    kinds = {m.kind for m in task_model.modulators if m.column == "response_time"}
     return dict(
-        response_time="Positive finite seconds, uncentered; zero modulation for unavailable RT; coefficient per second",
+        **(_RT_DURATION if "duration" in kinds else _RT_AMPLITUDE),
         missing_response_time=dict(
             regressor="missing_response_time",
             unavailable="Nonfinite or nonpositive response_time",
@@ -243,7 +265,6 @@ def _response_time_prose():
 
 
 def _model_prose(task_model):
-    columns = {m.column for m in task_model.modulators}
     prose = dict(
         task_model_description=_task_model_description(task_model),
         task=(
@@ -252,8 +273,8 @@ def _model_prose(task_model):
             "every missing-value indicator at zero"
         ),
     )
-    if "response_time" in columns:
-        prose.update(_response_time_prose())
+    if models_response_time(task_model):
+        prose.update(_response_time_prose(task_model))
     categorical = _categorical_prose(task_model)
     if categorical:
         prose["categorical_modulators"] = categorical
@@ -331,7 +352,7 @@ def metadata(
     ``artifacts`` lists every path this run publishes for the session (not the
     shared dataset description); a later overwrite removes only those files.
     """
-    has_rt = "response_time" in task_model.regressor_names
+    has_rt = models_response_time(task_model)
     include_rt = settings.hrf_selection_rt and has_rt
     return dict(
         regressors=list(task_model.regressor_names),

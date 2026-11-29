@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from boldtailor.model import EVENT_SCALINGS
+from boldtailor.task_detection import RT_MODELS
 from boldtailor.workflow.settings import (
     ENCODING_MODES,
     EXISTING_RESULTS,
@@ -70,8 +71,15 @@ def _add_inputs(run):
         type=parse_modulator,
         metavar="COLUMN[:OPTIONS]",
         help="task modulator; OPTIONS is a comma list of indicator, categorical, "
-        "reference=LEVEL; repeat to list all; default detects response_time "
-        "and a categorical trial_type",
+        "duration, reference=LEVEL; repeat to list all; default detects "
+        "response_time and a categorical trial_type",
+    )
+    exclusive.add_argument(
+        "--rt-model",
+        choices=RT_MODELS,
+        help="how response_time enters the detected task model (Mumford et al. "
+        "2024): not at all, as an amplitude modulator (the default detection), "
+        "or as an RT-duration regressor",
     )
     exclusive.add_argument(
         "--no-modulators",
@@ -187,6 +195,7 @@ def settings_from_args(args, session=None):
         output_dir=args.output_dir,
         space=args.space,
         modulators=_modulators(args),
+        rt_model=args.rt_model,
         hrf_method=args.hrf_method,
         reml_rho=args.reml_rho,
         reml_reference_hrf_id=args.reml_reference_hrf_id,

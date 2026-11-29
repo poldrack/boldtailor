@@ -575,6 +575,7 @@ def test_describe_inputs_resolves_the_rt_model(four_runs, settings_for, tmp_path
             root,
             output_dir=tmp_path / "out",
             hrf_library="canonical",
+            ridge_mode="off",
             rt_model="ConsDurRTDur",
         )
     )

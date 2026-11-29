@@ -65,6 +65,11 @@ def _columns(task_model):
     return {m.column for m in task_model.modulators}
 
 
+def models_response_time(task_model):
+    """Whether response time enters the task model, as an amplitude or a duration."""
+    return "response_time" in _columns(task_model)
+
+
 def _check_response_time(events):
     rt = _numeric_column(events, "response_time")
     if not (np.isfinite(rt) & (rt > 0)).any():
@@ -156,8 +161,7 @@ def _session_task_model(raw_runs, settings):
             [r.events for r in raw_runs],
             settings.modulators,
             labels=[r.label for r in raw_runs],
-            event_scaling=settings.event_scaling,
-            reference_duration=settings.reference_duration,
+            **settings.task_model_options(),
         )
     except ValueError as error:
         raise InputError(str(error)) from error

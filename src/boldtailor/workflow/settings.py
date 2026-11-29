@@ -16,6 +16,7 @@ from boldtailor.hrf_library import (
 )
 from boldtailor.model import Modulator, validate_event_scaling
 from boldtailor.hrf_options import RemlHrfOptions
+from boldtailor.task_detection import check_rt_model
 
 SUPPORTED_SPACES = ("fsLR-91k",)
 SPACE_ENTITIES = {"fsLR-91k": "space-fsLR_den-91k"}
@@ -45,8 +46,15 @@ def resolve_fmriprep_dir(bids_dir):
 
 
 _MODULATOR_SYNTAX = (
-    "COLUMN[:OPTION[,OPTION...]] with OPTION indicator, categorical, or reference=LEVEL"
+    "COLUMN[:OPTION[,OPTION...]] with OPTION indicator, categorical, duration, "
+    "or reference=LEVEL"
 )
+
+
+def _modulator_kind(values):
+    if "categorical" in values:
+        return "categorical"
+    return "duration" if "duration" in values else "numeric"
 
 
 def check_modulator_expressible(mod):
@@ -61,11 +69,14 @@ def check_modulator_expressible(mod):
         )
 
 
+_MODULATOR_OPTIONS = ("indicator", "categorical", "duration", "reference")
+
+
 def _modulator_options(text, options):
     seen, values = set(), {}
     for option in options:
         key, _, value = option.partition("=")
-        if key in seen or key not in ("indicator", "categorical", "reference"):
+        if key in seen or key not in _MODULATOR_OPTIONS:
             raise ValueError(f"modulator must be {_MODULATOR_SYNTAX}, not {text!r}")
         if (key == "reference") != bool(value):
             raise ValueError(f"modulator must be {_MODULATOR_SYNTAX}, not {text!r}")
@@ -73,6 +84,8 @@ def _modulator_options(text, options):
         values[key] = value
     if "reference" in values and "categorical" not in values:
         raise ValueError(f"modulator reference needs categorical, not {text!r}")
+    if "duration" in values and "categorical" in values:
+        raise ValueError(f"modulator cannot be duration and categorical: {text!r}")
     return values
 
 
@@ -84,7 +97,7 @@ def parse_modulator(text):
     return Modulator(
         column,
         missing="indicator" if "indicator" in values else "error",
-        kind="categorical" if "categorical" in values else "numeric",
+        kind=_modulator_kind(values),
         reference=values.get("reference"),
     )
 
@@ -172,6 +185,7 @@ class WorkflowSettings:
         "output_dir": None,
         "space": "fsLR-91k",
         "modulators": None,
+        "rt_model": None,
         "hrf_method": "cv",
         "reml_rho": None,
         "reml_reference_hrf_id": None,
@@ -205,6 +219,7 @@ class WorkflowSettings:
         "output_dir",
         "space",
         "modulators",
+        "rt_model",
         "hrf_method",
         "reml_rho",
         "reml_reference_hrf_id",
@@ -242,6 +257,7 @@ class WorkflowSettings:
         output_dir: Path | None = None,
         space: str = "fsLR-91k",
         modulators: tuple[Modulator, ...] | None = None,
+        rt_model: str | None = None,
         hrf_method: str = "cv",
         reml_rho: float | None = None,
         reml_reference_hrf_id: int | None = None,
@@ -294,6 +310,7 @@ class WorkflowSettings:
             event_scaling, reference_duration
         )
         self._event_scaling = event_scaling
+        self._rt_model = self._validate_rt_model(rt_model)
         self._hrf_method, self._reml_rho, self._reml_reference_hrf_id = (
             self._validate_reml(hrf_method, reml_rho, reml_reference_hrf_id)
         )
@@ -381,6 +398,10 @@ class WorkflowSettings:
     @property
     def hrf_n_samples(self) -> int:
         return self._hrf_n_samples
+
+    @property
+    def rt_model(self) -> str | None:
+        return self._rt_model
 
     @property
     def hrf_seed(self) -> int:
@@ -494,6 +515,22 @@ class WorkflowSettings:
             _check_unresolved(mod)
             _check_expressible(mod)
         return mods
+
+    def _validate_rt_model(self, rt_model):
+        check_rt_model(rt_model, self._modulators)
+        if rt_model == "ConsDurRTDur" and self._event_scaling != "time_on_task":
+            raise ValueError(
+                "rt_model 'ConsDurRTDur' requires event_scaling='time_on_task'"
+            )
+        return rt_model
+
+    def task_model_options(self):
+        """Keywords for detect_task_model, beside the explicit modulators."""
+        return dict(
+            rt_model=self.rt_model,
+            event_scaling=self.event_scaling,
+            reference_duration=self.reference_duration,
+        )
 
     @staticmethod
     def _validate_hrf_n_samples(hrf_n_samples):

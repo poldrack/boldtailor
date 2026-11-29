@@ -606,7 +606,8 @@ without fitting. The same workflow is callable from Python via `WorkflowSettings
 | inputs | `--fmriprep-dir` | fMRIPrep directory (auto-detected under `<bids-dir>/derivatives/fmriprep*`) |
 | inputs | `--output-dir` | Derivative root (defaults to `<bids-dir>/derivatives/boldtailor_hrf-<library>_ridge-<mode>[_method-reml_...]`) |
 | inputs | `--space` | `fsLR-91k` |
-| inputs | `--modulator COLUMN[:OPTION[,OPTION...]]` | Explicit modulator with options `indicator`, `categorical`, or `reference=LEVEL` (repeatable; overrides auto-detection) |
+| inputs | `--modulator COLUMN[:OPTION[,OPTION...]]` | Explicit modulator with options `indicator`, `categorical`, `duration`, or `reference=LEVEL` (repeatable; overrides auto-detection) |
+| inputs | `--rt-model {ConsDurNoRT,ConsDurRTMod,ConsDurRTDur}` | How `response_time` enters the detected task model (default: detection, equivalent to `ConsDurRTMod` when every run has `response_time`); not allowed with `--modulator` or `--no-modulators` |
 | inputs | `--no-modulators` | Fit the `task` regressor alone |
 | HRF selection | `--hrf-method` | `cv` or `reml` (`cv`) |
 | HRF selection | `--reml-rho`, `--reml-reference-hrf-id` | Scalar AR(1) correlation (`0.0`) and fixed-mean reference HRF ID (`0`) when `--hrf-method reml` |
@@ -639,6 +640,24 @@ By default, `boldtailor run` inspects the event tables across runs:
 
 Passing `--modulator` replaces automatic detection, and `--no-modulators` fits a
 task-only model.
+
+`--rt-model` (the `rt_model` setting) keeps detection but names how response
+time enters, using the labels of Mumford et al. (2024):
+
+| `rt_model` | Response time in the task model |
+| --- | --- |
+| `ConsDurNoRT` | Left out; `response_time` is not read |
+| `ConsDurRTMod` | Amplitude modulator `response_time` (what detection adds by default) |
+| `ConsDurRTDur` | RT-duration regressor `response_time_duration`: unit-height events at the trial onsets lasting RT, beside the fixed-duration `task` events |
+
+The two RT models require `response_time` in every run and add a
+`missing_response_time` indicator in runs with unavailable RTs; `trial_type` is
+detected as above. `ConsDurRTDur` needs time-on-task event scaling. The same
+task model is used for HRF selection, both GLMs, and ridge-CV encoding, unless
+`--no-rt-in-hrf-selection` drops the RT regressor from selection. Mumford's
+`RTDur` model (every event lasting its RT, with no fixed-duration regressor) is
+not available in the workflow. `--modulator response_time:duration,indicator`
+spells the same RT-duration modulator in an explicit list.
 
 ### Stages and run requirements
 

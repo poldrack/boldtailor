@@ -108,8 +108,7 @@ def _session(settings):
             events,
             settings.modulators,
             labels=[r.label for r in runs],
-            event_scaling=settings.event_scaling,
-            reference_duration=settings.reference_duration,
+            **settings.task_model_options(),
         )
         notes = task_model_notes(events, settings.modulators)
     return runs, task_model, notes

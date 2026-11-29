@@ -155,7 +155,9 @@ assigns zero modulation to missing trials and adds a per-run `missing_<column>`
 regressor when needed.
 
 `detect_task_model` in `boldtailor.task_detection` can infer modulators from
-event tables; inspect its output before fitting.
+event tables; inspect its output before fitting. Its `rt_model` keyword names
+how response time enters (`"ConsDurNoRT"`, `"ConsDurRTMod"`, or
+`"ConsDurRTDur"`, after Mumford et al. 2024).
 
 ## 5. Use an existing design matrix
 

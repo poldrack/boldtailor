@@ -142,6 +142,13 @@ execution of the same worker functions. The namespace retains `runs`,
 `activation` so readers can inspect or adapt each stage. The notebook does not
 call `run_workflow` or `fit_beta_models`.
 
+The full workflow notebook sets `rt_model="ConsDurRTDur"` (Mumford et al. 2024):
+`response_time` enters as an RT-duration regressor `response_time_duration`
+(unit-height events at the trial onsets lasting each trial's RT) instead of the
+amplitude modulator below, in HRF selection and in both GLMs. Set
+`rt_model="ConsDurRTMod"`, or remove the key, for the detected model described
+next; the other two notebooks use that detected model.
+
 The task model is detected from the event columns; for NSD the conventional GLMs fit these predictors jointly, without
 orthogonalization:
 

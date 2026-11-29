@@ -24,10 +24,12 @@
 # series with OLS and the selected ridge method, maps odd/even HRF reliability, and checks
 # beta–reaction-time associations.
 #
-# The task model is detected from the events: one **task** regressor per presentation,
-# modulated by **response_time** and **trial_type** when those columns are present. Modulators
-# are uncentered, so the task map is the response at modulator value zero. Runs with
-# unavailable RTs also include a convolved missing-RT indicator, retaining every stimulus.
+# The task model is detected from the events and named by `rt_model`, using the labels of
+# Mumford et al. (2024). This notebook uses **ConsDurRTDur**: one fixed-duration **task**
+# regressor per presentation, an RT-duration regressor **response_time_duration**
+# (unit-height events at the same onsets lasting each trial's RT), and reference-coded
+# **trial_type**. The same model selects HRFs and fits both GLMs. Runs with unavailable RTs
+# also include a convolved missing-RT indicator, retaining every stimulus.
 #
 # Run from a checkout with `uv sync --group dev` and select its `.venv` Python kernel. The
 # local data are not distributed with boldtailor; see [the NSD guide](README.md).
@@ -112,6 +114,8 @@ config = dict(
     n_jobs=4,
     block_size=32,  # four independent blocks in the 128-grayordinate smoke run
     existing_results="error",  # set "overwrite" deliberately when rerunning
+    # RT model for HRF selection and the GLMs: "ConsDurNoRT", "ConsDurRTMod", "ConsDurRTDur"
+    rt_model="ConsDurRTDur",
     # ridge_mode="fractional_cv",  # "fractional_cv", "cv", "fixed" (with ridge_alpha), or "off"
     # hrf_library="default", hrf_n_samples=512, hrf_seed=0, hrf_selection_rt=True,
 )
@@ -158,9 +162,10 @@ if preflight["problems"]:
 # applied. Confounds are 24 motion terms, six retained combined-mask aCompCor components,
 # fMRIPrep cosine columns, and (when fitting) a run intercept.
 #
-# Task detection resolves the actual event columns across all runs. The NSD design has
-# task, uncentered response time, and reference-coded trial type. Missing/nonpositive RT
-# becomes missing modulation with a separate indicator: the stimulus is still modeled.
+# Task detection resolves the actual event columns across all runs, with `rt_model`
+# choosing how response time enters. Under ConsDurRTDur the NSD design has task, an
+# RT-duration regressor, and reference-coded trial type. Missing/nonpositive RT gives
+# that trial no RT-duration event and a separate indicator: the stimulus is still modeled.
 # Inspect both the raw event rows and resolved model before fitting.
 #
 # This tutorial requires every stage. For intentionally partial pipelines, use the CLI
@@ -175,6 +180,7 @@ task_model = detect_task_model(
     [run.events for run in runs],
     settings.modulators,
     labels=[run.label for run in runs],
+    **settings.task_model_options(),
 )
 notes = task_model_notes([run.events for run in runs], settings.modulators)
 run_table = inputs.run_summary(runs, task_model)
@@ -690,6 +696,7 @@ html = report.render_report(
     library=library,
     glm_summary=glm_summary,
     hrf_summary=hrf_boundary_table(selections),
+    reml_diagnostics=summaries.reml_diagnostics(selections),
     reliability=reliability,
     tuning=tuning,
     skipped=skipped,

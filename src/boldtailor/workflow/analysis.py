@@ -26,7 +26,7 @@ from boldtailor.cifti import spatial_signature
 from boldtailor.diagnostics import correlate_rt
 from boldtailor.parallel import map_blocks
 from boldtailor.workflow.files import odd_even_parity, reaction_times
-from boldtailor.workflow.inputs import load_block
+from boldtailor.workflow.inputs import load_block, models_response_time
 
 log = logging.getLogger("boldtailor.workflow")
 
@@ -271,7 +271,7 @@ def _assemble_beta_blocks(fitted_blocks, runs, *, per_feature_alphas):
 
 
 def _rt_correlations(betas, runs, task_model):
-    if "response_time" not in task_model.regressor_names:
+    if not models_response_time(task_model):
         return None
     return correlate_rt(
         betas,

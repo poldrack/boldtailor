@@ -100,6 +100,8 @@ def modulator_text(mod):
     """The ``--modulator`` argument that ``parse_modulator`` maps back to ``mod``."""
     check_modulator_expressible(mod)
     options = ["indicator"] if mod.missing == "indicator" else []
+    if mod.kind == "duration":
+        options.append("duration")
     if mod.kind == "categorical":
         options.append("categorical")
         if mod.reference is not None:
@@ -108,6 +110,8 @@ def modulator_text(mod):
 
 
 def _modulator_flags(settings):
+    if settings.rt_model is not None:
+        return _quoted("--rt-model", settings.rt_model)
     if settings.modulators == ():
         return ["--no-modulators"]
     flags = []
