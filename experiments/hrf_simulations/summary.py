@@ -26,12 +26,47 @@
 # Mumford et al. (2024) task models under time-on-task event scaling, so each
 # mechanism has an exactly matched selection model:
 #
-# | Mechanism | Matched model |
-# | --- | --- |
-# | none | ConsDurNoRT |
-# | amplitude | ConsDurRTMod |
-# | duration | RTDur |
-# | additive_duration | ConsDurRTDur |
+# | Mechanism | Neural events (per valid trial) | Matched model |
+# | --- | --- | --- |
+# | none | fixed-duration event, height β | ConsDurNoRT |
+# | amplitude | fixed-duration event, height β + γ·RT | ConsDurRTMod |
+# | duration | event lasting RT, height β | RTDur |
+# | additive_duration | fixed event of height β plus an RT-long event of height γ | ConsDurRTDur |
+#
+# **Duration conventions: brief vs stimulus.** The convention is the length
+# given to the "fixed-duration" events above, and it is used both to generate
+# the data and to fit them (the two always match):
+#
+# | | brief | stimulus |
+# | --- | --- | --- |
+# | Fixed event length | 0.1 s, a near-impulse at image onset | 3 s, the NSD image's on-screen duration |
+# | Assumes neural activity... | is a short burst at onset, whatever the viewing time | lasts as long as the image is shown |
+# | Generation: none, amplitude, additive_duration | fixed component lasts 0.1 s | fixed component lasts 3 s |
+# | Fitting: ConsDurNoRT, ConsDurRTMod, ConsDurRTDur | fixed columns use 0.1 s events | fixed columns use 3 s events |
+# | Reference duration (beta = peak response to an event this long) | 0.1 s | 3 s |
+#
+# Two things do not depend on the convention. The RT-long events of the
+# duration and additive-duration mechanisms (and of RTDur and the
+# ConsDurRTDur RT column) always last RT. Missing and incorrect trials are
+# always modelled as 3 s nuisance events. So pure-duration data are generated
+# once and fitted under both conventions, and RTDur fits them identically up
+# to the beta scale; its rows match across conventions.
+#
+# The convention changes how much the fixed and RT components look alike. A
+# 0.1 s event and a ~1.2 s RT event have similar BOLD shapes (the RT event is
+# about 0.6 s later), whereas a 3 s event is broader and later than most RT
+# events. Errors are larger under the brief convention for every mechanism;
+# compare conventions as two scenarios, not as two analysis choices for the
+# same data.
+#
+# **The mechanism names describe the simulated neural input, not the resulting
+# BOLD shape.** NSD RTs
+# (median 1.2 s, 5th–95th percentile 0.6–2.8 s) are short relative to the HRF,
+# so an RT-long event's BOLD response is, to within 0.3–6.5% (shape RMSE), the
+# brief-event response scaled by RT and delayed by RT/2. In BOLD terms, then:
+# *amplitude* gives responses of height 1 + γ·RT at a fixed latency, while
+# *duration* gives responses proportional to RT (no constant part) whose
+# latency grows by RT/2 (0.3–1.4 s), so larger responses also arrive later.
 #
 # The endpoint is recovery of the known HRF (RMSE between unit-peak curves),
 # not goodness of fit. The ROIs share truths and timing and differ only in
@@ -159,13 +194,18 @@ display(core.groupby(["mechanism", "model"]).n.sum().unstack())
 # %% [markdown]
 # ## Key findings
 #
-# 1. **How RT acts matters more than whether it is modelled.** When RT scales
-#    response *amplitude*, ignoring RT (ConsDurNoRT) costs only 0.004–0.006
-#    RMSE relative to the matched ConsDurRTMod. When RT sets response
-#    *duration*, ignoring RT is the worst choice: ConsDurNoRT's error is
+# 1. **How RT acts matters more than whether it is modelled.** Under the
+#    amplitude mechanism (BOLD height 1 + γ·RT, fixed latency), ignoring RT
+#    (ConsDurNoRT) costs only 0.004–0.006 RMSE relative to the matched
+#    ConsDurRTMod: unmodelled amplitude variation adds noise but does not
+#    move the response in time. Under the duration mechanism (height ∝ RT,
+#    latency + RT/2), ignoring RT is the worst choice: ConsDurNoRT's error is
 #    1.6–2.3× the best model's (0.23 vs 0.14 brief, 0.23 vs 0.10 stimulus),
-#    and its selected HRFs peak 0.6–2.0 s late. Misspecified RT models
-#    distort HRF *timing* (peak, onset), not just fit quality.
+#    and its selected HRFs peak 0.6–2.0 s late, as the HRF absorbs the
+#    RT-dependent latency. (A first-order estimate of the amplitude-weighted
+#    delay, E[RT²]/2E[RT] ≈ 0.8 s, explains the direction but not the full
+#    2 s brief-convention bias.) Misspecified RT models distort HRF *timing*
+#    (peak, onset), not just fit quality.
 # 2. **ConsDurRTDur is the most robust selection model.** It has the lowest
 #    mean error in every ROI, is best under both duration mechanisms (beating
 #    the "matched" RTDur by 0.03–0.08 under pure duration), costs nothing when
@@ -174,9 +214,11 @@ display(core.groupby(["mechanism", "model"]).n.sum().unstack())
 #    has the lowest split-half stability, rarely picks the same HRF as any
 #    other model (2–24% agreement), peaks 0.5–0.9 s late in the stimulus
 #    convention and under its own mechanism, and costs up to 0.045 RMSE when
-#    RT does not act through duration. A likely reason: when each event's
-#    length is its RT, HRF width and RT-duration trade off; the additive
-#    model's constant-duration component breaks that degeneracy.
+#    RT does not act through duration. RTDur forces every response to scale
+#    with RT and shift by RT/2; when that is wrong the HRF compensates, and
+#    when it is right HRF latency and the RT-dependent delay still trade off.
+#    ConsDurRTDur nests RTDur (with equal condition betas) and adds a
+#    constant component, which appears to break that trade-off.
 # 4. **Held-out CV R² does not identify the RT mechanism.** The matched model
 #    wins on held-out fit in 51–68% of datasets for the none and amplitude
 #    mechanisms, 30–37% for additive duration and only 16–19% for pure
