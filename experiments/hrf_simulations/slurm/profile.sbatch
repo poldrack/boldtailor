@@ -1,9 +1,8 @@
 #!/bin/bash
-# Calibrate one ROI and time a spread-out sample of expanded cases before
-# sizing run_shards.sbatch. Fits every 800th case of the expanded grid
-# (~15 datasets across mechanisms, blocks and sessions) into a separate
-# profiling output, then builds its report. The calibration is the one the
-# full run reuses.
+# Calibrate one ROI and time the first 60 cases of shard 0 of 6 (as
+# run_shards.sbatch distributes them, so each of 15 workers fits ~4 cases of one
+# session and reuses its cached designs) into a separate profiling output, then
+# build its report. The calibration is the one the full run reuses.
 #
 #   sbatch experiments/hrf_simulations/slurm/profile.sbatch [roi] [tag]
 #
@@ -36,16 +35,17 @@ uv run --frozen make -f $SIM/Makefile calibrate \
     UV_RUN="uv run --frozen" BUNDLE="$BUNDLE" ROI="$ROI" \
     CALIBRATION=$SIM/calibration/$TAG
 echo "=== $(date '+%F %T') profiling sample"
-uv run --frozen python $SIM/slurm/shard.py 0 800 run \
+uv run --frozen python $SIM/slurm/shard.py 0 6 run \
     --calibration $SIM/calibration/$TAG \
-    --output $SIM/outputs/$TAG-profile \
+    --output $SIM/outputs/$TAG-profile-shard \
     --bids-root /Volumes/extdata1/NSD/BIDS \
     --subject sub-07 \
     --roi "$ROI" \
     --mask "$PWD/experiments/hrf_estimation/pilot_inputs/sub-07_space-fsLR_den-32k_desc-fusiform_mask.npz" \
     --bundle "$BUNDLE" \
     --stage expanded \
+    --limit 60 \
     --n-jobs 15
 uv run --frozen python -m experiments.hrf_simulations.cli report \
-    --input $SIM/outputs/$TAG-profile --output $SIM/reports/$TAG-profile
+    --input $SIM/outputs/$TAG-profile-shard --output $SIM/reports/$TAG-profile-shard
 echo "=== $(date '+%F %T') done"
