@@ -3,6 +3,7 @@
 import importlib
 import json
 
+from matplotlib.figure import Figure
 import nibabel as nib
 import numpy as np
 import pytest
@@ -88,7 +89,7 @@ def test_glm_effect_means_match_sessions_and_export_units(saved_sessions):
     nib.save(nib.Cifti2Image(values, header=image.header), path)
     loaded = api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
     result = api("analysis").analyze_sessions(loaded)
-    assert result["glm_metrics"] == ("task", "response_time")
+    assert result["glm_metrics"] == ("task", "response_time_duration")
     expected = {
         "canonical_mean": [[11, -5, np.nan], [0.2, -0.3, np.nan]],
         "optimized_mean": [[13, -7, np.nan], [0.4, -0.6, np.nan]],
@@ -101,14 +102,17 @@ def test_glm_effect_means_match_sessions_and_export_units(saved_sessions):
     for stat, values in expected.items():
         saved = nib.load(next(p for p in paths if f"GLM_stat-{stat}." in p.name))
         assert saved.header.get_axis(1) == brain
-        assert saved.header.get_axis(0).name.tolist() == ["task", "response_time"]
+        assert saved.header.get_axis(0).name.tolist() == [
+            "task",
+            "response_time_duration",
+        ]
         np.testing.assert_allclose(saved.get_fdata(), values, atol=1e-7)
     meta = json.loads(
         next(p for p in paths if p.name.endswith("_metadata.json")).read_text()
     )
     assert meta["glm_units"] == {
         "task": "native signal units",
-        "response_time": "native signal units per second",
+        "response_time_duration": "native signal units for an event of the reference duration",
     }
     sources = {row["path"] for row in meta["sources"]}
     assert str(path) in sources
@@ -221,3 +225,107 @@ def test_sessions_with_different_hrf_normalization_cannot_be_pooled(saved_sessio
     other["metadata"]["hrf_normalization"] = "discrete_sum_one"
     with pytest.raises(ValueError, match="hrf_normalization"):
         inputs._compatible(first, other, ["OLS"])
+
+
+def _rename_rt_regressor(root, sessions, name):
+    """Rewrite saved sessions so their RT regressor is ``name`` (None drops it)."""
+    for session in sessions:
+        folder = root / "sub-07" / session / "func"
+        path = next(folder.glob("*_desc-boldtailor_metadata.json"))
+        meta = json.loads(path.read_text())
+        old = meta["regressors"]
+        new = [name if r == "response_time_duration" else r for r in old]
+        meta["regressors"] = [r for r in new if r is not None]
+        path.write_text(json.dumps(meta))
+        for effects in folder.glob("*GLM_stat-effects*"):
+            image = nib.load(effects)
+            keep = [i for i, r in enumerate(new) if r is not None]
+            axes = (
+                nib.cifti2.ScalarAxis(meta["regressors"]),
+                image.header.get_axis(1),
+            )
+            nib.save(
+                nib.Cifti2Image(
+                    image.get_fdata()[keep], header=nib.Cifti2Header.from_axes(axes)
+                ),
+                effects,
+            )
+
+
+def test_rt_amplitude_sessions_report_the_rt_slope_and_its_units(saved_sessions):
+    """ConsDurRTMod sessions pair the response_time slope, in units per second."""
+    root, sessions, _, _ = saved_sessions
+    _rename_rt_regressor(root, sessions, "response_time")
+    loaded = api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
+    result = api("analysis").analyze_sessions(loaded)
+    assert result["glm_metrics"] == ("task", "response_time")
+    np.testing.assert_allclose(
+        result["glm"]["canonical_mean"][1, :2], [0.2, -0.4], atol=1e-7
+    )
+    paths = api("outputs").save_multisession(root, loaded, result)
+    meta = json.loads(
+        next(p for p in paths if p.name.endswith("_metadata.json")).read_text()
+    )
+    assert meta["glm_units"] == {
+        "task": "native signal units",
+        "response_time": "native signal units per second",
+    }
+
+
+def test_sessions_with_different_rt_regressors_cannot_be_pooled(saved_sessions):
+    """An RT-duration session and an RT-amplitude session are not paired."""
+    root, sessions, _, _ = saved_sessions
+    _rename_rt_regressor(root, sessions[1:2], "response_time")
+    with pytest.raises(ValueError, match="GLM regressors"):
+        api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
+
+
+def test_sessions_without_an_rt_regressor_are_rejected(saved_sessions):
+    """ConsDurNoRT outputs have no RT effect to compare, so loading says so."""
+    root, sessions, _, _ = saved_sessions
+    _rename_rt_regressor(root, sessions, None)
+    with pytest.raises(ValueError, match="response-time regressor"):
+        api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
+
+
+@pytest.mark.parametrize(
+    "regressor, key, title, units",
+    [
+        (
+            "response_time_duration",
+            "GLMResponseTimeDuration",
+            "Mean RT-duration response",
+            "Native signal units (reference-duration event)",
+        ),
+        (
+            "response_time",
+            "GLMResponseTime",
+            "Mean RT effect",
+            "Native signal units per second",
+        ),
+    ],
+)
+def test_glm_figures_name_the_rt_regressor_that_was_fitted(
+    saved_sessions, monkeypatch, regressor, key, title, units
+):
+    """GLM figures are keyed, titled and labelled for the session RT regressor."""
+    root, sessions, _, brain = saved_sessions
+    if regressor != "response_time_duration":
+        _rename_rt_regressor(root, sessions, regressor)
+    loaded = api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
+    result = api("analysis").analyze_sessions(loaded)
+    plots, calls = api("plots"), []
+
+    def surface(maps, brain, meshes, *, label, title):
+        calls.append((label, title, maps))
+        return Figure()
+
+    monkeypatch.setattr(plots, "comparison_surface", surface)
+    figures = plots.glm_effect_figures(result, brain, meshes=None)
+    assert list(figures) == ["GLMTask", key]
+    label, shown, maps = calls[1]
+    assert (label, shown) == (units, f"{title} across sessions: GLM coefficients")
+    row = result["glm_metrics"].index(regressor)
+    np.testing.assert_array_equal(
+        maps["CanonicalGLM"], result["glm"]["canonical_mean"][row]
+    )

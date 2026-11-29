@@ -157,6 +157,7 @@ def _drop_one_run01_rt(bids_root):
 def _assert_missing_rt_exports(output):
     loaded = multisession_inputs.load_sessions(output, "sub-07", SESSIONS)
     for record in loaded["records"]:
+        assert record["metadata"]["settings"]["rt_model"] == "ConsDurRTDur"
         assert (
             record["metadata"]["missing_response_time"]["regressor"]
             == "missing_response_time"
@@ -211,7 +212,10 @@ def _assert_paired_exports(output, brain):
     assert any("HRF_stat-pairwise" in p.name for p in files)
     assert any(p.suffix == ".png" for p in files)
     glm = nib.load(next(p for p in files if "GLM_stat-difference_mean" in p.name))
-    assert glm.header.get_axis(0).name.tolist() == ["task", "response_time"]
+    assert glm.header.get_axis(0).name.tolist() == [
+        "task",
+        "response_time_duration",
+    ]
     expected = _session_difference(output, "*{}GLM_stat-effects*", slice(0, 2))
     np.testing.assert_allclose(glm.get_fdata()[:, :3], expected[:, :3], rtol=1e-5)
 

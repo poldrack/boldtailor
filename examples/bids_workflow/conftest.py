@@ -117,9 +117,14 @@ def saved_sessions(tmp_path):
     for i, session in enumerate(sessions):
         base = f"sub-07/{session}/func/sub-07_{session}_task-nsdcore"
         meta = dict(
-            settings=dict(subject="sub-07", session=session, ridge_mode="off"),
+            settings=dict(
+                subject="sub-07",
+                session=session,
+                ridge_mode="off",
+                rt_model="ConsDurRTDur",
+            ),
             library_fingerprint=library.fingerprint,
-            regressors=["task", "response_time", "trial_type[1]"],
+            regressors=["task", "response_time_duration", "trial_type[1]"],
         )
         artifacts = [
             json_artifact(base + "_desc-boldtailor_metadata.json", meta),
@@ -159,7 +164,7 @@ def saved_sessions(tmp_path):
                     [0.1 * (i + 1 + shift), -0.2 * (i + 1 + shift), np.nan],
                     [99, -99, np.nan],
                 ],
-                ["task", "response_time", "trial_type[1]"],
+                ["task", "response_time_duration", "trial_type[1]"],
             )
             add(
                 prefix + "TrialOLS",

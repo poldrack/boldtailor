@@ -1,5 +1,7 @@
 """Missing sessions run the package workflow once; completed sessions are reused."""
 
+import json
+
 import nibabel as nib
 import pytest
 
@@ -135,6 +137,7 @@ def test_missing_sessions_run_the_package_workflow_with_overwrite(
     assert settings.n_jobs == 1
     # Scientific settings inherit from the completed sessions.
     assert settings.ridge_mode == "off"
+    assert settings.rt_model == "ConsDurRTDur"
 
 
 def test_conflicting_settings_stop_before_the_workflow_runs(
@@ -172,3 +175,56 @@ def test_paths_resolve_from_the_configuration_and_default_the_output_root(datase
         dict(bids_root=str(root), output_root="/elsewhere"), ["ses-nsd10"]
     )
     assert explicit["output_root"] == "/elsewhere"
+
+
+def _forbid_fitting(monkeypatch):
+    def forbidden(settings):
+        pytest.fail("Conflicting settings must fail before fitting")
+
+    monkeypatch.setattr(multisession_workflow, "run_workflow", forbidden)
+
+
+def test_a_different_rt_model_stops_before_the_workflow_runs(
+    saved_sessions, monkeypatch
+):
+    """Requesting ConsDurRTMod beside saved ConsDurRTDur sessions is a conflict."""
+    root, sessions, _, _ = saved_sessions
+    _forbid_fitting(monkeypatch)
+    config = dict(
+        bids_root=str(root),
+        fmriprep_root=str(root),
+        output_root=str(root),
+        rt_model="ConsDurRTMod",
+    )
+    with pytest.raises(ValueError, match="rt_model"):
+        multisession_workflow.ensure_session_outputs(
+            config, [*sessions, "ses-nsd99"], estimators=["OLS"]
+        )
+
+
+def test_sessions_saved_before_rt_models_conflict_with_a_named_rt_model(
+    saved_sessions, monkeypatch
+):
+    """Outputs whose settings predate rt_model are not reused as ConsDurRTDur."""
+    root, sessions, _, _ = saved_sessions
+    for path in root.rglob("*_desc-boldtailor_metadata.json"):
+        meta = json.loads(path.read_text())
+        del meta["settings"]["rt_model"]
+        path.write_text(json.dumps(meta))
+    _forbid_fitting(monkeypatch)
+    config = dict(
+        bids_root=str(root),
+        fmriprep_root=str(root),
+        output_root=str(root),
+        rt_model="ConsDurRTDur",
+    )
+    with pytest.raises(ValueError, match="rt_model"):
+        multisession_workflow.ensure_session_outputs(
+            config, sessions, estimators=["OLS"]
+        )
+
+
+@pytest.mark.parametrize("name", ["rt_model", "event_scaling", "reference_duration"])
+def test_task_model_settings_are_scientific_settings(name):
+    """Settings that define the task model are inherited and checked for conflicts."""
+    assert name in multisession_workflow.SCIENCE_SETTINGS
