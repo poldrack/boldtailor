@@ -18,23 +18,32 @@
 # %% [markdown]
 # # How RT models change CV HRF selection
 #
-# Simulated vertices use actual NSD onsets, trial types and RTs. RT shapes the
-# neural signal by one of four mechanisms (none, amplitude, duration, additive
-# duration). Every dataset is fitted by the package's leave-one-run-out CV with
-# all four Mumford et al. (2024) task models, scaled by time on task, so each
-# mechanism has an exactly matched selection model:
+# Simulated vertices use actual NSD onsets, trial types and RTs. Each dataset
+# is *generated* by one of the four Mumford et al. (2024) RT models and
+# *fitted* by the package's leave-one-run-out CV with each of the same four
+# models as the *selection* model, scaled by time on task. Rows of every table
+# are the generating model and columns the selection model, so the matched
+# (correctly specified) cell is the diagonal:
 #
-# | Mechanism | Matched model |
-# | --- | --- |
-# | none | ConsDurNoRT |
-# | amplitude | ConsDurRTMod |
-# | duration | RTDur |
-# | additive_duration | ConsDurRTDur |
+# | Generating model | Neural events (per valid trial) | Report label |
+# | --- | --- | --- |
+# | ConsDurNoRT | fixed-duration event, height β | `none` |
+# | ConsDurRTMod | fixed-duration event, height β + γ·RT | `amplitude` |
+# | RTDur | event lasting RT, height β | `duration` |
+# | ConsDurRTDur | fixed event of height β plus an RT-long event of height γ | `additive_duration` |
+#
+# The report files label generating models by the right-hand column; this
+# notebook translates them on load. Fixed-duration events last 0.1 s (brief
+# convention) or the 3 s stimulus (stimulus convention), in both generation and
+# fitting; RT-long events always last RT. See `summary.ipynb` for the
+# cross-ROI summary and a fuller explanation of the conventions.
 #
 # The endpoint is recovery of the known HRF, not goodness of fit. Shape errors
 # condition on successful fits; failure rates include every replicate.
 # Figures pool truths and noise families within the core block for an overview;
-# use the stratified tables for conclusions. Replicates are Monte Carlo draws
+# use the stratified tables for conclusions. The special blocks (SNR, RT
+# strength, ...) contain only some truths and sessions, so each is compared
+# with core rows restricted to the same truths and sessions. Replicates are Monte Carlo draws
 # for one participant's timing, not independent participants.
 #
 # Set `HRF_SIM_REPORT` to a directory produced by the `report` command. A smoke
@@ -71,10 +80,15 @@ noise = read("noise")
 stability = read("stability")
 
 MODELS = ["ConsDurNoRT", "RTDur", "ConsDurRTMod", "ConsDurRTDur"]
-MECHANISMS = ["none", "amplitude", "duration", "additive_duration"]
-MATCHED = dict(
-    zip(MECHANISMS, ["ConsDurNoRT", "ConsDurRTMod", "RTDur", "ConsDurRTDur"])
+# Report labels for the generating model (the `mechanism` column).
+GENERATING = dict(
+    none="ConsDurNoRT",
+    amplitude="ConsDurRTMod",
+    duration="RTDur",
+    additive_duration="ConsDurRTDur",
 )
+for frame in (summary, paired, agreement, identification):
+    frame["mechanism"] = frame["mechanism"].replace(GENERATING)
 # Reference palette: categorical slots 1-4, blue sequential, blue/red diverging.
 COLORS = dict(zip(MODELS, ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]))
 SEQUENTIAL = "Blues"
@@ -88,9 +102,20 @@ def core(frame):
     return frame[frame.block == "core"] if "block" in frame else frame
 
 
+def same_strata(frame, block):
+    """Core rows restricted to the truths and sessions of a special block."""
+    special = frame[frame.block == block]
+    return frame[
+        frame.block.isin(["core", block])
+        & frame.truth.isin(special.truth.unique())
+        & frame.session.isin(special.session.unique())
+    ]
+
+
 def grid(frame, value, rows="mechanism", columns="model"):
+    """Generating model (rows) by selection model (columns)."""
     table = frame.groupby([rows, columns])[value].mean().unstack(columns)
-    present = [m for m in MECHANISMS if m in table.index]
+    present = [m for m in MODELS if m in table.index]
     return table.reindex(index=present, columns=[m for m in MODELS if m in table])
 
 
@@ -121,7 +146,7 @@ def heatmap(ax, table, cmap, title, fmt="{:.2f}", center=False, span=None):
                     color=label_color(image, values[i, j]),
                     fontsize=9,
                 )
-            if MATCHED.get(mechanism) == model:
+            if mechanism == model:
                 ax.add_patch(
                     plt.Rectangle(
                         (j - 0.5, i - 0.5), 1, 1, fill=False, edgecolor=INK, linewidth=2
@@ -132,9 +157,10 @@ def heatmap(ax, table, cmap, title, fmt="{:.2f}", center=False, span=None):
 
 
 # %% [markdown]
-# ## 1. Selection error by mechanism and selection model
+# ## 1. Selection error by generating and selection model
 # Mean HRF curve RMSE (unit-peak curves) and signed peak-time bias, by duration
-# convention. Outlined cells are the matched model. Positive bias means the
+# convention. Rows: generating model; columns: selection model; outlined
+# diagonal: matched. Positive bias means the
 # selected HRF peaks later than the truth.
 
 # %%
@@ -169,18 +195,24 @@ columns = [
     "undershoot_bias_mean",
     "failure_rate",
 ]
-table = full.groupby(["convention", "mechanism", "model"])[columns].mean().round(3)
+table = (
+    full.groupby(["convention", "mechanism", "model"])[columns]
+    .mean()
+    .rename_axis(index=["convention", "generating", "selection"])
+    .round(3)
+)
 display(table if not no_long_text_outputs else table.head(32))
 
 # %% [markdown]
 # ## 2. Cost of misspecification
-# Each model's error minus the matched model's error on identical data (same
-# signal, noise and timing). Zero is the matched model; bars show the mean and
-# error bars two Monte Carlo standard errors.
+# Each selection model's error minus the generating model's error (selection
+# with the matched model) on identical data (same signal, noise and timing).
+# Panels are generating models; bars show the mean and error bars two Monte
+# Carlo standard errors.
 
 # %%
 excess = core(paired)
-present = [m for m in MECHANISMS if m in set(excess.mechanism)]
+present = [m for m in MODELS if m in set(excess.mechanism)]
 fig, axes = plt.subplots(
     1, len(present), figsize=(4 * len(present), 3.8), sharey=True, squeeze=False
 )
@@ -198,7 +230,7 @@ for ax, mechanism in zip(axes[0], present):
     )
     ax.axhline(0, color=MUTED, linewidth=1)
     ax.set_xticks(range(len(MODELS)), MODELS, rotation=30, ha="right")
-    ax.set_title(f"{mechanism} (matched: {MATCHED[mechanism]})", fontsize=10)
+    ax.set_title(f"generated by {mechanism}", fontsize=10)
     ax.spines[["top", "right"]].set_visible(False)
 axes[0, 0].set_ylabel("RMSE minus matched model")
 fig.tight_layout()
@@ -212,6 +244,7 @@ display(
         ]
     ]
     .mean()
+    .rename_axis(index=["convention", "generating", "selection"])
     .round(3)
 )
 
@@ -228,16 +261,17 @@ display(
         ["agreement_rate", "shape_rmse_mean"]
     ]
     .mean()
+    .rename_axis(index=["convention", "generating", "model_a", "model_b"])
     .round(3)
 )
 
 # %% [markdown]
-# ## 4. Can held-out fit identify the RT mechanism?
+# ## 4. Can held-out fit identify the generating model?
 # For each dataset, the selection model with the highest held-out CV R²
-# "identifies" the mechanism. Rows are the generating mechanism (by its matched
-# model); cells are the share of datasets won by each model. Amplitude and
-# duration signals can be nearly indistinguishable; that is a result, not a
-# failure of the analysis.
+# "identifies" the generating model. Rows are the generating model; cells are
+# the share of datasets won by each selection model. ConsDurRTMod- and
+# RTDur-generated signals can be nearly indistinguishable; that is a result,
+# not a failure of the analysis.
 
 # %%
 confusion = core(identification)
@@ -250,10 +284,9 @@ for convention in sorted(confusion.convention.unique()):
     )
     rates = counts.div(counts.sum(axis=1), axis=0)
     fig, ax = plt.subplots(figsize=(6, 3.6))
-    shown = rates.rename(index={m: k for k, m in MATCHED.items()})
-    heatmap(ax, shown, SEQUENTIAL, "", span=(0.0, 1.0))
+    heatmap(ax, rates, SEQUENTIAL, "", span=(0.0, 1.0))
     ax.set_xlabel("Model with best held-out CV R²")
-    ax.set_ylabel("Generating mechanism")
+    ax.set_ylabel("Generating model")
     ax.set_title(f"Identification rates, {convention} convention", fontsize=10)
     ax.tick_params(length=0)
     fig.tight_layout()
@@ -262,18 +295,16 @@ for convention in sorted(confusion.convention.unique()):
 
 # %% [markdown]
 # ## 5. Dose response: RT effect strength
-# The RT-strength block varies γ (0.25, 0.5 core, 1.0) for amplitude and
-# additive-duration mechanisms; the matched-RT block equalizes the RT
-# component's RMS across conventions. Shown only when those blocks are present.
+# The RT-strength block varies γ (0.25, 1.0) for ConsDurRTMod- and
+# ConsDurRTDur-generated data; the core block supplies γ = 0.5, restricted to
+# the RT-strength block's truths and session so the three levels are
+# comparable. The matched-RT block equalizes the RT component's RMS across
+# conventions. Shown only when those blocks are present.
 
 # %%
-if "block" in summary:
-    dose = summary[
-        (summary.split == "full")
-        & summary.block.isin(["core", "rt_strength"])
-        & summary.mechanism.isin(["amplitude", "additive_duration"])
-    ]
-    dose = dose[dose.session == dose.session.min()]
+if "block" in summary and (summary.block == "rt_strength").any():
+    dose = same_strata(summary[summary.split == "full"], "rt_strength")
+    dose = dose[dose.mechanism.isin(["ConsDurRTMod", "ConsDurRTDur"])]
     for (mechanism, convention), rows in dose.groupby(["mechanism", "convention"]):
         fig, ax = plt.subplots(figsize=(5.5, 3.4))
         for model in MODELS:
@@ -290,7 +321,7 @@ if "block" in summary:
                 )
         ax.set_xlabel("RT effect strength γ")
         ax.set_ylabel("Curve RMSE")
-        ax.set_title(f"{mechanism}, {convention} convention", fontsize=10)
+        ax.set_title(f"generated by {mechanism}, {convention} convention", fontsize=10)
         ax.legend(frameon=False, fontsize=8)
         ax.spines[["top", "right"]].set_visible(False)
         fig.tight_layout()
@@ -302,6 +333,7 @@ if "block" in summary:
                 ["curve_rmse_mean", "peak_bias_mean"]
             ]
             .mean()
+            .rename_axis(index=["generating", "convention", "selection"])
             .round(3)
         )
 
@@ -315,6 +347,7 @@ if "block" in summary:
 crossed_path = report / "crossed_summary.tsv"
 if crossed_path.exists():
     crossed = core(pd.read_csv(crossed_path, sep="\t"))
+    crossed["mechanism"] = crossed["mechanism"].replace(GENERATING)
     display(
         crossed.groupby(["mechanism", "convention", "model", "evaluation_model"])[
             ["contrast_bias", "known_hrf_bias", "selection_bias"]
@@ -326,14 +359,15 @@ if crossed_path.exists():
 
 # %% [markdown]
 # ## 7. Moderators and diagnostics
-# Error by truth, noise family and SNR quantile; recovery above the library
-# approximation floor; noise realizations against donors; split-half stability.
+# Error by truth, noise family and SNR quantile (the SNR block against core rows
+# with the same truths and sessions); recovery above the library approximation
+# floor; noise realizations against donors; split-half stability.
 
 # %%
 for factor in ("truth", "noise"):
     display(full.groupby([factor, "model"]).curve_rmse_mean.mean().unstack().round(3))
-if "block" in summary:
-    snr = summary[(summary.split == "full") & summary.block.isin(["core", "snr"])]
+if "block" in summary and (summary.block == "snr").any():
+    snr = same_strata(summary[summary.split == "full"], "snr")
     display(
         snr.groupby(["snr_level", "model"]).curve_rmse_mean.mean().unstack().round(3)
     )
