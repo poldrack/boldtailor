@@ -19,17 +19,33 @@ RT_MODES = ("amplitude", "duration", "none")
 JUNK_COLUMNS = ("selection_missing", "selection_incorrect")
 
 
-def task_model(rt_mode):
+def task_model(rt_mode, reference_duration=None):
     """Two conditions, plus RT as an amplitude modulator in amplitude mode.
 
-    Duration mode instead gives every valid trial its RT as the event duration.
+    Duration mode instead gives every valid trial its RT as the event duration;
+    time-on-task scaling then needs ``reference_duration``, the event length a
+    beta describes.
     """
     if rt_mode not in RT_MODES:
         raise ValueError("rt_mode must be amplitude, duration, or none")
     modulators = [Modulator("trial_type", kind="categorical", levels=(0, 1))]
     if rt_mode == "amplitude":
         modulators.append(Modulator("response_time"))
-    return TaskModel(tuple(modulators))
+    return TaskModel(tuple(modulators), reference_duration=reference_duration)
+
+
+def stimulus_duration(runs):
+    """The one stimulus duration shared by every valid trial of these runs."""
+    durations = {
+        float(d)
+        for run in runs
+        for d in partition_events(run.events).query("category == 'valid'").duration
+    }
+    if len(durations) != 1:
+        raise ValueError(
+            f"RT-duration selection needs one stimulus duration, got {sorted(durations)}"
+        )
+    return durations.pop()
 
 
 def _run_inputs(run, library, rt_mode):
@@ -46,7 +62,8 @@ def _run_inputs(run, library, rt_mode):
 
 def selection_data(runs, library, rt_mode="amplitude"):
     """The package data and task model for one set of training runs."""
-    model = task_model(rt_mode)
+    reference = stimulus_duration(runs) if rt_mode == "duration" else None
+    model = task_model(rt_mode, reference)
     validate_features(runs, runs[0].feature_ids, runs[0].brain_axis)
     inputs = [_run_inputs(run, library, rt_mode) for run in runs]
     data = from_arrays(
