@@ -14,7 +14,7 @@ from experiments.hrf_estimation.test_continuous import offgrid
 from boldtailor.hrf_library import HrfCandidate
 
 
-@pytest.mark.parametrize("mode", ["amplitude", "duration"])
+@pytest.mark.parametrize("mode", ["ConsDurRTMod", "ConsDurRTDur"])
 def test_autodiff_design_value_and_gradient_match_reference(planted_runs, mode):
     """Verify autodiff design value and gradient match reference."""
     pytest.importorskip("jax")
@@ -46,7 +46,7 @@ def test_autodiff_handles_missing_junk_and_nuisance_overlap(planted_runs):
     for run in runs[:2]:
         parts=build_design(run,library.candidates[1])
         changed.append(replace(run,confounds=pd.DataFrame(np.column_stack([parts.nuisance,parts.junk,parts.task]))))
-    prepared=prepare_profile(tuple(changed),"amplitude")
+    prepared=prepare_profile(tuple(changed),"ConsDurRTMod")
     unit=_encode((4.1,12.,.8,1.5,6.,0.,36.))
     value,gradient=api.value_gradient(prepared,0,unit)
     assert value == pytest.approx(prepared_loss(prepared,0,_decode(unit)),abs=1e-10)
@@ -58,11 +58,11 @@ def test_autodiff_compilation_is_reused_across_vertices(planted_runs):
     pytest.importorskip("jax")
     api=importlib.import_module("experiments.hrf_estimation.autodiff")
     runs,_=planted_runs
-    prepared=prepare_profile(runs[:2],"amplitude")
+    prepared=prepare_profile(runs[:2],"ConsDurRTMod")
     first=api.compiled_objective(prepared)
     assert api.compiled_objective(prepared) is first
     changed=tuple(replace(r,signals=r.signals*2) for r in runs[:2])
-    assert api.compiled_objective(prepare_profile(changed,"amplitude")) is first
+    assert api.compiled_objective(prepare_profile(changed,"ConsDurRTMod")) is first
 
 
 def test_autodiff_matches_when_event_design_loses_rank(planted_runs):
@@ -80,7 +80,7 @@ def test_autodiff_matches_when_event_design_loses_rank(planted_runs):
         parts=build_design(clean,library.candidates[1])
         c=pd.DataFrame(np.column_stack([parts.nuisance,parts.task]))
         changed.append(replace(clean,confounds=c,signals=rng.normal(size=r.signals.shape)))
-    prepared=prepare_profile(tuple(changed),"amplitude")
+    prepared=prepare_profile(tuple(changed),"ConsDurRTMod")
     unit=_encode(library.candidates[1].parameters)
     value,gradient=api.value_gradient(prepared,0,unit)
     assert value == pytest.approx(prepared_loss(prepared,0,_decode(unit)),abs=1e-10)

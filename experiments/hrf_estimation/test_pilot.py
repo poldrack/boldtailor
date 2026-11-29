@@ -67,9 +67,9 @@ def test_duration_manifest_records_actual_model(planted_runs, tmp_path):
     runs, library = planted_runs
     brain = nib.cifti2.BrainModelAxis.from_surface(np.arange(10), 10, "CortexLeft")
     fn = importlib.import_module("experiments.hrf_estimation.pilot").run_comparison
-    kwargs = {"methods": ("canonical",), "settings": {"rt_mode": "duration"}}
+    kwargs = {"methods": ("canonical",), "settings": {"rt_model": "ConsDurRTDur"}}
     fn(runs, library, brain, tmp_path, **kwargs)
-    assert json.loads((tmp_path / "manifest.json").read_text())["rt_mode"] == "duration"
+    assert json.loads((tmp_path / "manifest.json").read_text())["rt_model"] == "ConsDurRTDur"
 
 
 def test_verified_resume_rejects_changed_data(planted_runs, tmp_path):

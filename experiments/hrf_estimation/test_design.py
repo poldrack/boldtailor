@@ -68,7 +68,7 @@ def test_unknown_event_codes_fail(event_run, column, value):
 def test_design_has_one_rt_effect_and_separate_junk(event_run):
     """Verify design has one response-time effect and separate junk."""
     kernel = HrfCandidate(0, "spm", CANONICAL_PARAMETERS)
-    parts = api().build_design(event_run, kernel, "amplitude")
+    parts = api().build_design(event_run, kernel, "ConsDurRTMod")
     assert parts.task_names == ("trial_type_0", "trial_type_1", "response_time")
     assert parts.junk_names == ("missing", "incorrect")
 
@@ -98,7 +98,7 @@ def test_absent_junk_categories_are_zero_columns(event_run):
     parts = api().build_design(
         replace(event_run, events=events),
         HrfCandidate(0, "spm", CANONICAL_PARAMETERS),
-        "amplitude",
+        "ConsDurRTMod",
     )
     np.testing.assert_array_equal(parts.junk, np.zeros((120, 2)))
 
@@ -108,7 +108,7 @@ def test_rt_duration_uses_unit_height_not_per_event_peak_scaling(event_run):
     events = event_run.events.iloc[[0, 1]].copy()
     kernel = HrfCandidate(0, "spm", CANONICAL_PARAMETERS)
     run = replace(event_run, events=events)
-    parts = api().build_design(run, kernel, "duration")
+    parts = api().build_design(run, kernel, "ConsDurRTDur")
     expected, _ = compute_regressor(
         np.array([events.onset, events.response_time, [1, 1]]),
         kernel.kernel,

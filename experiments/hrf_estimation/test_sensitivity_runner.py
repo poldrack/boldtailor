@@ -24,7 +24,7 @@ def test_case_saves_held_out_scores_recovery_and_verified_restart(planted_runs, 
     """Verify case saves held out scores recovery and verified restart."""
     api = importlib.import_module("experiments.hrf_estimation.sensitivity_runner")
     runs, library = planted_runs
-    case = dict(truth="fast", generating_rt="amplitude", fitted_rt="amplitude",
+    case = dict(truth="fast", generating_rt="ConsDurRTMod", fitted_rt="ConsDurRTMod",
                 rho=0., snr=2., seed=17)
     settings = {"lambda": 0., "max_starts": 1, "maxiter": 10, "maxfun": 100}
     result = api.evaluate_case(runs, library, case, tmp_path, settings,

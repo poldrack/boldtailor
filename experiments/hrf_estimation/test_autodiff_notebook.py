@@ -5,6 +5,8 @@ import nbformat
 import pandas as pd
 import pytest
 
+from experiments.hrf_estimation.design import LEGACY_RT_MODES
+
 
 @pytest.fixture(scope="module")
 def notebook(executed_notebook):
@@ -27,4 +29,5 @@ def test_notebook_preserves_benchmark_records(notebook):
     assert len(records) == 1
     actual = pd.DataFrame(records[0])
     expected = pd.read_csv(Path(__file__).parent / "reports/autodiff_benchmark_session11.tsv", sep="\t")
+    expected["mode"] = expected["mode"].replace(LEGACY_RT_MODES)
     pd.testing.assert_frame_equal(actual[expected.columns], expected, rtol=1e-12, atol=1e-12)

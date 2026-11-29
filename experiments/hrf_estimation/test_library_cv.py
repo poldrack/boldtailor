@@ -105,7 +105,7 @@ def test_cv_is_the_package_selection_on_the_mapped_inputs(planted_runs):
 
     runs, library = planted_runs
     ours = library_cv.fit_library_cv(runs, library, {})
-    data, model = package_selection.selection_data(runs, library, "amplitude")
+    data, model = package_selection.selection_data(runs, library, "ConsDurRTMod")
     package = select_hrfs(data, library=library, task_model=model)
     assert [k.id for k in ours.kernels] == package.hrf_indices.tolist()
     np.testing.assert_array_equal(ours.diagnostics["selected_cv_r2"], package.cv_r2)
@@ -113,7 +113,7 @@ def test_cv_is_the_package_selection_on_the_mapped_inputs(planted_runs):
         ours.diagnostics["canonical_cv_r2"], package.canonical_cv_r2
     )
     assert ours.diagnostics["package_selection"]["name"] == "hrf_selection"
-    assert ours.diagnostics["rt_mode"] == "amplitude"
+    assert ours.diagnostics["rt_model"] == "ConsDurRTMod"
     for module in (library_cv, package_selection):
         assert "boldtailor._" not in Path(module.__file__).read_text()
 
@@ -123,46 +123,26 @@ def test_mapped_inputs_keep_valid_trials_and_move_junk_to_the_nuisance(planted_r
     from experiments.hrf_estimation import package_selection
 
     runs, library = planted_runs
-    data, model = package_selection.selection_data(runs, library, "amplitude")
+    data, model = package_selection.selection_data(runs, library, "ConsDurRTMod")
     assert model.regressor_names == ("task", "trial_type[1]", "response_time")
     assert [len(e) for e in data.events] == [22] * 4
     assert list(data.confounds[0].columns) == list(package_selection.JUNK_COLUMNS)
-    timed, timed_model = package_selection.selection_data(runs, library, "duration")
+    _, additive = package_selection.selection_data(runs, library, "ConsDurRTDur")
+    assert additive.regressor_names[-1] == "response_time_duration"
+    timed, timed_model = package_selection.selection_data(runs, library, "RTDur")
     assert timed_model.regressor_names == ("task", "trial_type[1]")
+    assert timed_model.reference_duration == 3.0
     np.testing.assert_array_equal(
         timed.events[0].duration, timed.events[0].response_time
     )
-    with pytest.raises(ValueError, match="rt_mode"):
+    with pytest.raises(ValueError, match="rt_model"):
         package_selection.selection_data(runs, library, "other")
-
-
-def test_duration_mode_selects_with_the_stimulus_duration_as_reference(planted_runs):
-    """RT-length events are scaled by time on task to the stimulus duration."""
-    from experiments.hrf_estimation import library_cv, package_selection
-
-    runs, library = planted_runs
-    _, model = package_selection.selection_data(runs, library, "duration")
-    assert model.event_scaling == "time_on_task"
-    assert model.reference_duration == 3.0
-    for mode in ("amplitude", "none"):
-        assert package_selection.selection_data(runs, library, mode)[1] == (
-            package_selection.task_model(mode)
-        )
-    result = library_cv.fit_library_cv(runs, library, {"rt_mode": "duration"})
-    assert result.diagnostics["task_model"]["reference_duration"] == 3.0
-    assert len(result.kernels) == 2
-
-
-def test_duration_mode_requires_one_stimulus_duration(planted_runs):
-    """Varying stimulus durations leave no reference event length to report."""
-    from experiments.hrf_estimation import package_selection
-
-    runs, library = planted_runs
     events = runs[0].events.copy()
     events.loc[0, "duration"] = 2.0
-    varied = (replace(runs[0], events=events),) + runs[1:]
     with pytest.raises(ValueError, match="stimulus duration"):
-        package_selection.selection_data(varied, library, "duration")
+        package_selection.selection_data(
+            (replace(runs[0], events=events),) + runs[1:], library, "RTDur"
+        )
 
 
 @pytest.mark.parametrize("problem", ["constant_rt", "missing_condition"])

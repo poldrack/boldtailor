@@ -11,7 +11,7 @@ from experiments.hrf_estimation.design import build_design
 from experiments.hrf_estimation.test_library_cv import planted_runs
 
 
-@pytest.mark.parametrize("mode", ["amplitude", "duration"])
+@pytest.mark.parametrize("mode", ["ConsDurRTMod", "ConsDurRTDur"])
 def test_prepared_design_and_loss_match_reference(planted_runs, mode):
     """Verify prepared design and loss match reference."""
     runs, library = planted_runs
@@ -36,9 +36,9 @@ def test_prepared_zero_signal_and_invalid_shape(planted_runs):
     runs, _ = planted_runs
     api = importlib.import_module("experiments.hrf_estimation.prepared")
     constant = tuple(replace(r, signals=np.ones_like(r.signals)) for r in runs)
-    p = api.prepare_profile(constant, "amplitude")
+    p = api.prepare_profile(constant, "ConsDurRTMod")
     assert np.isnan(api.prepared_loss(p, 0, (6, 16, 1, 1, 6, 0, 36)))
-    p = api.prepare_profile(runs, "amplitude")
+    p = api.prepare_profile(runs, "ConsDurRTMod")
     assert np.isinf(api.prepared_loss(p, 0, (10, 8, 1, 1, 6, 0, 36)))
 
 
@@ -46,7 +46,7 @@ def test_library_losses_are_batched_without_changing_values(planted_runs):
     """Verify library losses are batched without changing values."""
     runs, library = planted_runs
     api = importlib.import_module("experiments.hrf_estimation.prepared")
-    prepared = api.prepare_profile(runs, "amplitude")
+    prepared = api.prepare_profile(runs, "ConsDurRTMod")
     parameters = [(*c.parameters[:5], 0, 36) for c in library.candidates]
     losses = api.library_losses(prepared, parameters)
     expected = [[profile_loss(runs, f, p) for f in range(2)] for p in parameters]
@@ -85,7 +85,7 @@ def test_task_inside_nuisance_space_does_not_fit_projection_roundoff(planted_run
         changed.append(replace(run, confounds=confounds,
                                signals=rng.normal(size=run.signals.shape)))
     api = importlib.import_module("experiments.hrf_estimation.prepared")
-    prepared = api.prepare_profile(tuple(changed), "amplitude")
+    prepared = api.prepare_profile(tuple(changed), "ConsDurRTMod")
     assert api.prepared_loss(prepared, 0, truth.parameters) == pytest.approx(1., abs=1e-12)
     np.testing.assert_allclose(api.library_losses(prepared, [truth.parameters]), 1., atol=1e-12)
 
@@ -96,4 +96,4 @@ def test_prepared_rejects_unsupported_event_onsets(planted_runs):
     run = replace(runs[0], events=runs[0].events.assign(onset=-100.))
     api = importlib.import_module("experiments.hrf_estimation.prepared")
     with pytest.raises(ValueError, match="onset"):
-        api.prepare_profile((run,), "amplitude")
+        api.prepare_profile((run,), "ConsDurRTMod")

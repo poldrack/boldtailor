@@ -50,7 +50,7 @@ def test_corrected_noise_matches_existing_pooled_estimator(planted_runs):
     matrix = api().run_rhos(runs[:3])
     assert matrix.shape == (3, 2)
     assert np.clip(np.nanmedian(matrix), -0.8, 0.8) == pytest.approx(
-        estimate_noise(runs[:3], "amplitude")["rho"]
+        estimate_noise(runs[:3], "ConsDurRTMod")["rho"]
     )
     runs[-1].signals[:] = 1e10
     np.testing.assert_allclose(api().run_rhos(runs[:3]), matrix)
@@ -73,7 +73,7 @@ def test_grouped_reml_matches_independent_vertex_likelihoods(planted_runs):
         alone = select_library_reml(
             tuple(api().subset_run(r, [v]) for r in runs),
             library,
-            "amplitude",
+            "ConsDurRTMod",
             float(rho[v]),
         )
         assert result.kernels[v] == alone.kernels[0]

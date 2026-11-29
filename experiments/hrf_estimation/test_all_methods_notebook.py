@@ -27,16 +27,16 @@ def test_notebook_executes_and_renders_comparisons(notebook):
 def test_coverage_distinguishes_missing_models(notebook):
     """Verify coverage distinguishes missing models."""
     coverage=pd.DataFrame(records(notebook,"model_coverage"))
-    ar1=coverage.query("method == 'AR(1) REML' and mode == 'amplitude' and state == 'complete'")
+    ar1=coverage.query("method == 'AR(1) REML' and mode == 'ConsDurRTMod' and state == 'complete'")
     assert set(ar1.session)==set(range(10,20))
-    missing=coverage.query("method == 'Continuous L-BFGS-B' and mode == 'duration' and session == 12")
+    missing=coverage.query("method == 'Continuous L-BFGS-B' and mode == 'ConsDurRTDur' and session == 12")
     assert len(missing)==1 and missing.iloc[0].state!='complete'
 
 
 def test_session14_ar1_score_matches_raw_output(notebook):
     """Verify session14 AR(1) score matches raw output."""
     summary=pd.DataFrame(records(notebook,"all_methods_summary"))
-    row=summary.query("session == 14 and mode == 'amplitude' and method == 'AR(1) REML'").iloc[0]
+    row=summary.query("session == 14 and mode == 'ConsDurRTMod' and method == 'AR(1) REML'").iloc[0]
     source=Path(__file__).parent/'reports/all_methods_scores.tsv.gz'
     data=pd.read_csv(source,sep="\t")
     transfer=data[data.evaluation.str.startswith('transfer') & data.session.eq(14)

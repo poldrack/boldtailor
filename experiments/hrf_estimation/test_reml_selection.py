@@ -73,7 +73,7 @@ def test_planted_hrf_is_selected_ar1(planted_runs):
     assert [k.id for k in result.kernels] == [0, 1]
     assert result.status[1] == "ok"
     noise = result.diagnostics["noise"]
-    assert noise == api.estimate_noise(noisy, "amplitude")
+    assert noise == api.estimate_noise(noisy, "ConsDurRTMod")
     assert noise["rho"] > 0.2
     assert result.diagnostics["rho"] == [noise["rho"]] * 2
 
@@ -95,9 +95,9 @@ def test_estimate_is_the_package_selection_on_the_mapped_inputs(planted_runs):
     runs, library = planted_runs
     runs = _with_white_noise(runs, 0.5, 12)
     rho = np.array([0.1, 0.4])
-    expected = _package_result(runs, library, "amplitude", rho).reml
+    expected = _package_result(runs, library, "ConsDurRTMod", rho).reml
     selection, fit = expected.selection, expected.selection.fit
-    result = api.select_library_reml(runs, library, "amplitude", rho)
+    result = api.select_library_reml(runs, library, "ConsDurRTMod", rho)
     assert result.status == fit.status
     for kernel, winner, state in zip(
         result.kernels, selection.winner, fit.status, strict=True
@@ -128,20 +128,21 @@ def test_estimate_is_the_package_selection_on_the_mapped_inputs(planted_runs):
 @pytest.mark.parametrize(
     "mode,regressors",
     [
-        ("none", ["task", "trial_type[1]"]),
-        ("amplitude", ["task", "trial_type[1]", "response_time"]),
-        ("duration", ["task", "trial_type[1]"]),
+        ("ConsDurNoRT", ["task", "trial_type[1]"]),
+        ("ConsDurRTMod", ["task", "trial_type[1]", "response_time"]),
+        ("ConsDurRTDur", ["task", "trial_type[1]", "response_time_duration"]),
+        ("RTDur", ["task", "trial_type[1]"]),
     ],
 )
-def test_random_effects_are_valid_trial_deviations_in_every_rt_mode(
+def test_random_effects_are_valid_trial_deviations_in_every_rt_model(
     planted_runs, mode, regressors
 ):
     """The RT mode changes the fixed task mean, not the trial-level random effects."""
     runs, library = planted_runs
     runs = _with_white_noise(runs[:2], 0.5, 3)
-    result = api.fit_library_reml(runs, library, {"rt_mode": mode})
+    result = api.fit_library_reml(runs, library, {"rt_model": mode})
     d = result.diagnostics
-    assert d["rt_mode"] == mode
+    assert d["rt_model"] == mode
     assert d["n_random_effects_per_run"] == [22, 22]
     assert "valid-trial deviations" in d["random_effects"]
     assert d["package_selection"]["task_regressors"] == regressors
@@ -152,20 +153,20 @@ def test_random_effects_are_valid_trial_deviations_in_every_rt_mode(
 def test_noise_estimate_keys_and_bounds(planted_runs):
     """Verify noise estimate keys and bounds."""
     runs, _ = planted_runs
-    moderate = api.estimate_noise(_with_ar1_noise(runs, 0.3, 1.0, 5), "amplitude")
+    moderate = api.estimate_noise(_with_ar1_noise(runs, 0.3, 1.0, 5), "ConsDurRTMod")
     assert set(moderate) == NOISE_KEYS
     assert moderate["training_run_ids"] == [r.run_id for r in runs]
     assert moderate["n_valid"] == 8
     assert not moderate["clipped"]
     assert moderate["rho"] == pytest.approx(moderate["corrected_median"])
     assert 0.1 < moderate["rho"] < 0.5
-    strong = api.estimate_noise(_with_ar1_noise(runs, 0.97, 1.0, 6), "amplitude")
+    strong = api.estimate_noise(_with_ar1_noise(runs, 0.97, 1.0, 6), "ConsDurRTMod")
     # Estimates saturate at the end of the correction grid, the upper limit
     # of the default rho range: the pooled value is a bound there.
     assert strong["clipped"]
     assert strong["corrected_median"] == 0.95
     assert strong["rho"] == 0.95
-    negative = api.estimate_noise(_with_ar1_noise(runs, -0.6, 1.0, 7), "amplitude")
+    negative = api.estimate_noise(_with_ar1_noise(runs, -0.6, 1.0, 7), "ConsDurRTMod")
     assert negative["clipped"]
     assert negative["corrected_median"] < -0.2
     assert negative["rho"] == -0.2

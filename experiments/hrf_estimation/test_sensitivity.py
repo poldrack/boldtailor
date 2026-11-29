@@ -18,7 +18,7 @@ def test_stationary_noise_has_requested_correlation_and_scale():
         api.ar1_noise(20, 1.1, np.random.default_rng(1))
 
 
-@pytest.mark.parametrize("mode", ["amplitude", "duration"])
+@pytest.mark.parametrize("mode", ["ConsDurRTMod", "ConsDurRTDur"])
 def test_simulation_matches_true_design_and_is_reproducible(planted_runs, mode):
     """Verify simulation matches true design and is reproducible."""
     runs, library = planted_runs
@@ -71,9 +71,9 @@ def test_full_vtc_jobs_match_scopes_and_keep_tuning_nested():
     assert len(jobs) == 16
     assert all("continuouspowell" not in j["methods"] for j in jobs)
     assert {j["session"] for j in jobs} == {11, 12}
-    assert {j["rt_mode"] for j in jobs} == {"amplitude", "duration"}
+    assert {j["rt_model"] for j in jobs} == {"ConsDurRTMod", "ConsDurRTDur"}
     assert {j["library"] for j in jobs} == {"full", "parametric"}
-    settings = api.estimator_settings("amplitude", 4)
+    settings = api.estimator_settings("ConsDurRTMod", 4)
     assert "lambda" not in settings
     assert settings["lambda_grid"] == [0, .001, .01, .1, 1]
     assert settings["max_starts"] == 4
