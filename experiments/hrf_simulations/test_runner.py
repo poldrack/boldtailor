@@ -203,3 +203,19 @@ def test_paired_report_compares_each_model_with_the_matched_model():
     np.testing.assert_allclose(
         paired.peak_bias_minus_matched.loc[models], [1.0, 2.0, 0.0, np.nan]
     )
+
+
+def test_running_a_case_keeps_a_session_of_designs_cached(tmp_path, tiny_case):
+    """Signal-independent designs for every model, run and convention stay cached."""
+    from boldtailor.hrf_selection import design_cache_size, set_design_cache_size
+    from experiments.hrf_simulations.runner import SESSION_DESIGNS, run_case
+
+    original = design_cache_size()
+    try:
+        set_design_cache_size(32)
+        runs, library, profile, case = tiny_case
+        run_case(runs, library, profile, case, tmp_path / "case", splits=False)
+        assert SESSION_DESIGNS >= 4 * 12 * 2
+        assert design_cache_size() == SESSION_DESIGNS
+    finally:
+        set_design_cache_size(original)
