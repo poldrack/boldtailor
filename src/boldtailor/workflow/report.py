@@ -313,7 +313,9 @@ def _bodies(settings, data, figures):
         + _table(data.hrf_summary)
         + _optional("Most often selected HRFs", data.selected_hrfs)
         + _optional("REML selection diagnostics", data.reml_diagnostics)
-        + _figures(figures, ("GLMComparison", "GLMR2Surface")),
+        + _figures(
+            figures, ("GLMComparison", "GLMR2Surface", "DeltaR2DifferenceSurface")
+        ),
         "reliability": _table(data.reliability)
         + _optional("Full-curve correlations", data.curve_reliability)
         + _figures(figures, ("HRFReliability", "HRFCurveReliability")),
