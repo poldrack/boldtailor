@@ -981,7 +981,10 @@ and `valid_pairs`.
 Lower-level helpers used by the examples are also importable from public
 modules: `expand_events`, `task_columns`, `hrf_model`, and
 `event_response_scales` (`boldtailor.design`),
-`prepare_runs` and `subset_runs` (`boldtailor.hrf_selection`),
+`prepare_runs`, `subset_runs`, `set_design_cache_size(maxsize)` and
+`design_cache_size()` (`boldtailor.hrf_selection`; the process-wide cache of
+signal-independent run designs holds 32 by default, each a few MB for a
+500-candidate library; resizing empties it),
 `fraction_grid`, `regularization`, and `NORM_BASIS`
 (`boldtailor.fractional_ridge`), `r_squared`, `validate_alpha`, and
 `compile_trial_run` (`boldtailor.single_trial`), and

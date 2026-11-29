@@ -13,7 +13,11 @@ from boldtailor._hrf_cv import (
     pooled_amplitude,
     prediction_loss,
 )
-from boldtailor._run_design import prepare_runs  # documented as importable here
+from boldtailor._run_design import (  # documented as importable here
+    design_cache_size,
+    prepare_runs,
+    set_design_cache_size,
+)
 from boldtailor._hrf_design import event_normalization
 from boldtailor._constants import MIN_ONSET, OVERSAMPLING
 from boldtailor._scalars import is_integer

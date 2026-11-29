@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from filelock import FileLock
 
+from boldtailor.hrf_selection import design_cache_size, set_design_cache_size
 from experiments.hrf_estimation.splits import make_splits
 from experiments.hrf_simulations.dataset import generate
 from experiments.hrf_simulations.design import task_design
@@ -30,6 +31,10 @@ from experiments.hrf_simulations.metrics import TIMES, curve, library_floor, rec
 from experiments.hrf_simulations.truths import truth_library
 
 _CACHE = DesignCache()
+# One session's signal-independent package designs (4 models x 12 runs x 2
+# conventions = 96, plus headroom; ~6 MB each), so a worker builds them once
+# per session instead of once per case.
+SESSION_DESIGNS = 128
 
 
 def implementation_fingerprint():
@@ -195,6 +200,8 @@ def run_case(
     splits=True,
     settings=None,
 ):
+    if design_cache_size() < SESSION_DESIGNS:
+        set_design_cache_size(SESSION_DESIGNS)
     folder = Path(destination)
     folder.mkdir(parents=True, exist_ok=True)
     with FileLock(str(folder / ".lock")):

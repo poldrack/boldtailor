@@ -10,6 +10,7 @@ import pandas as pd
 
 from boldtailor._hrf_design import hrf_model
 from boldtailor._constants import MIN_ONSET, OVERSAMPLING
+from boldtailor._scalars import is_integer
 from boldtailor._single_trial_design import compile_trial_run
 from boldtailor._design_inputs import (
     nuisance_matrix,
@@ -159,8 +160,10 @@ class RunDesign:
         return values
 
 
-@lru_cache(maxsize=32)
-def _cached_design(
+DEFAULT_DESIGN_CACHE_SIZE = 32
+
+
+def _build_design(
     expanded_bytes,
     names_bytes,
     times_bytes,
@@ -188,6 +191,26 @@ def _cached_design(
     return RunDesign(
         expanded, times, nuisance, library, task_model, digest, reference_duration
     )
+
+
+_cached_design = lru_cache(maxsize=DEFAULT_DESIGN_CACHE_SIZE)(_build_design)
+
+
+def set_design_cache_size(maxsize):
+    """Hold up to ``maxsize`` signal-independent run designs per process.
+
+    Each design keeps every candidate's projected task columns (a few MB for a
+    500-candidate library and a few hundred frames). Resizing empties the cache.
+    """
+    global _cached_design
+    if not is_integer(maxsize) or maxsize < 1:
+        raise ValueError("design cache size must be a positive integer")
+    _cached_design = lru_cache(maxsize=int(maxsize))(_build_design)
+
+
+def design_cache_size():
+    """The current maximum number of cached run designs."""
+    return _cached_design.cache_info().maxsize
 
 
 def _run_inputs(events, times, confounds, task_model, r):
