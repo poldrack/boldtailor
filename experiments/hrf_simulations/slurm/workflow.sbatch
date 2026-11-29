@@ -1,12 +1,11 @@
 #!/bin/bash
 # Expanded-stage simulation workflow (calibrate -> run -> report -> notebook)
-# for one ROI of the three-ROI bundle. Timing on one core: calibration ~3 min,
-# ~11 core-minutes and up to ~1.6 GB per dataset (measured on SIE, 2026-11-16),
-# so the 12,020 expanded datasets take ~145 h at 15 workers, beyond this job's
-# time limit; run the cases with run_shards.sbatch first and use this job as
-# the dependent sweep that builds the report. This runs on the russpold
-# partition only. Calibration is verified and reused and `run` resumes
-# completed cases, so resubmitting the same command continues an interrupted job.
+# for one ROI of the three-ROI bundle. Package CV with four RT models; each of
+# 15 workers builds a session's designs once (~8 min per session and duration
+# convention), after which a case takes ~2.4 s (measured on SKX, 2026-11-28),
+# so the 12,020 expanded datasets take ~1.5 h. Calibration is verified and
+# reused and `run` resumes completed cases, so resubmitting the same command
+# continues an interrupted job. run_shards.sbatch remains for larger grids.
 #
 #   sbatch experiments/hrf_simulations/slurm/workflow.sbatch [roi] [tag]
 #
@@ -15,7 +14,7 @@
 #
 #SBATCH --job-name=hrf-sim
 #SBATCH --partition=russpold
-#SBATCH --time=4-00:00:00
+#SBATCH --time=08:00:00
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=32G
 # AVX-512 nodes only, as in nsd_replication/slurm: NumPy's SIMD kernels differ
