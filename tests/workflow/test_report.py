@@ -254,3 +254,19 @@ def test_report_sections_can_render_from_explicit_inputs(bids_settings):
     assert "explicit-glm" in bodies["glms"]
     assert "explicit-skip" in bodies["skipped"]
     assert "explicit-file.tsv" in bodies["files"]
+
+
+def test_delta_r2_difference_surface_is_embedded_in_the_glm_section(bids_settings):
+    """Place the ΔR² difference surface after the GLM R² surface inside the GLM section."""
+    fig, ax = plt.subplots()
+    ax.plot([0, 1])
+    png = _png(fig)
+    plt.close(fig)
+    html = _render(
+        bids_settings,
+        figures={"DeltaR2DifferenceSurface": png, "GLMR2Surface": png},
+    )
+    glm_start, next_section = html.index('id="glms"'), html.index('id="reliability"')
+    r2 = html.index("<h3>GLMR2Surface</h3>")
+    difference = html.index("<h3>DeltaR2DifferenceSurface</h3>")
+    assert glm_start < r2 < difference < next_section
