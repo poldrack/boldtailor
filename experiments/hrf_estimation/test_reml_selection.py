@@ -130,6 +130,7 @@ def test_estimate_is_the_package_selection_on_the_mapped_inputs(planted_runs):
     [
         ("none", ["task", "trial_type[1]"]),
         ("amplitude", ["task", "trial_type[1]", "response_time"]),
+        ("duration", ["task", "trial_type[1]"]),
     ],
 )
 def test_random_effects_are_valid_trial_deviations_in_every_rt_mode(

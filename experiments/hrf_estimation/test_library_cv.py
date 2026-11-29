@@ -136,6 +136,35 @@ def test_mapped_inputs_keep_valid_trials_and_move_junk_to_the_nuisance(planted_r
         package_selection.selection_data(runs, library, "other")
 
 
+def test_duration_mode_selects_with_the_stimulus_duration_as_reference(planted_runs):
+    """RT-length events are scaled by time on task to the stimulus duration."""
+    from experiments.hrf_estimation import library_cv, package_selection
+
+    runs, library = planted_runs
+    _, model = package_selection.selection_data(runs, library, "duration")
+    assert model.event_scaling == "time_on_task"
+    assert model.reference_duration == 3.0
+    for mode in ("amplitude", "none"):
+        assert package_selection.selection_data(runs, library, mode)[1] == (
+            package_selection.task_model(mode)
+        )
+    result = library_cv.fit_library_cv(runs, library, {"rt_mode": "duration"})
+    assert result.diagnostics["task_model"]["reference_duration"] == 3.0
+    assert len(result.kernels) == 2
+
+
+def test_duration_mode_requires_one_stimulus_duration(planted_runs):
+    """Varying stimulus durations leave no reference event length to report."""
+    from experiments.hrf_estimation import package_selection
+
+    runs, library = planted_runs
+    events = runs[0].events.copy()
+    events.loc[0, "duration"] = 2.0
+    varied = (replace(runs[0], events=events),) + runs[1:]
+    with pytest.raises(ValueError, match="stimulus duration"):
+        package_selection.selection_data(varied, library, "duration")
+
+
 @pytest.mark.parametrize("problem", ["constant_rt", "missing_condition"])
 def test_rank_failure_is_an_error_not_a_no_signal_status(planted_runs, problem):
     """An unidentifiable task model is rejected by the package before any fit."""
