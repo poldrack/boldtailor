@@ -265,3 +265,30 @@ def test_settings_reject_resolved_categorical_modulators(bids):
     mod = Modulator("cond", kind="categorical", levels=("a", "b"))
     with pytest.raises(ValueError, match="modulators.*levels.*events"):
         required(bids, modulators=(mod,))
+
+
+def test_event_scaling_settings_are_validated_and_recorded(bids_settings):
+    """Scaling settings are checked like the task model and kept in to_dict."""
+    assert bids_settings.event_scaling == "time_on_task"
+    assert bids_settings.reference_duration is None
+    changed = bids_settings.replace(reference_duration=2.0)
+    assert changed.to_dict()["reference_duration"] == 2.0
+    assert changed != bids_settings
+    with pytest.raises(ValueError, match="event_scaling"):
+        bids_settings.replace(event_scaling="area")
+    with pytest.raises(ValueError, match="time_on_task"):
+        bids_settings.replace(event_scaling="peak", reference_duration=2.0)
+
+
+def test_detected_task_model_carries_the_workflow_scaling():
+    """Task detection builds its model with the requested event scaling."""
+    import pandas as pd
+
+    from boldtailor.task_detection import detect_task_model
+
+    events = [pd.DataFrame(dict(onset=[1.0, 9.0], duration=[0.4, 1.1]))]
+    model = detect_task_model(
+        events, event_scaling="time_on_task", reference_duration=1.0
+    )
+    assert (model.event_scaling, model.reference_duration) == ("time_on_task", 1.0)
+    assert detect_task_model(events, event_scaling="peak").event_scaling == "peak"

@@ -1,5 +1,10 @@
 # RT effects on HRF recovery: NSD simulations
 
+> **Superseded in part (2026-11-28).** REML estimators are no longer fitted;
+> selection is package CV only, with all four task models scaled by time on
+> task. See [rt_selection_plan.md](rt_selection_plan.md). Signal generation,
+> noise calibration and the expanded grid below still apply.
+
 Status: approved and implemented, 2026-11-10. Synthetic validation and a small
 real-input calibration interface check completed; the scientific NSD study
 has not been launched. See README.md for executable commands and documented

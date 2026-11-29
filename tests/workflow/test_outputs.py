@@ -379,9 +379,9 @@ def test_metadata_records_the_task_model_fingerprint(selected):
     assert _metadata(selected)["task_model_fingerprint"] == model.fingerprint
 
 
-def test_metadata_records_peak_hrf_normalization(selected):
-    """Verify metadata records peak HRF normalization."""
-    assert _metadata(selected)["hrf_normalization"] == "peak_one_event_response"
+def test_metadata_records_time_on_task_hrf_normalization(selected):
+    """Verify metadata records the default time-on-task HRF normalization."""
+    assert _metadata(selected)["hrf_normalization"] == "peak_one_reference_event"
 
 
 def test_metadata_records_settings_runs_task_model_skips_and_report(selected):

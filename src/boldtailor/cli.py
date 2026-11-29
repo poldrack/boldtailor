@@ -6,6 +6,7 @@ import logging
 import sys
 from pathlib import Path
 
+from boldtailor.model import EVENT_SCALINGS
 from boldtailor.workflow.settings import (
     ENCODING_MODES,
     EXISTING_RESULTS,
@@ -88,6 +89,13 @@ def _add_hrf(run):
     group.add_argument("--hrf-n-samples", type=int, default=512)
     group.add_argument("--hrf-seed", type=int, default=0)
     group.add_argument("--no-rt-in-hrf-selection", action="store_true")
+    _choice(group, "--event-scaling", EVENT_SCALINGS, "time_on_task")
+    group.add_argument(
+        "--reference-duration",
+        type=float,
+        help="event length (s) whose response peaks at one; required when "
+        "event durations vary under time_on_task scaling",
+    )
 
 
 def _add_ridge(run):
@@ -186,6 +194,8 @@ def settings_from_args(args, session=None):
         hrf_n_samples=args.hrf_n_samples,
         hrf_seed=args.hrf_seed,
         hrf_selection_rt=not args.no_rt_in_hrf_selection,
+        event_scaling=args.event_scaling,
+        reference_duration=args.reference_duration,
         ridge_mode=args.ridge_mode,
         ridge_alpha=args.ridge_alpha,
         ridge_fractions=tuple(args.ridge_fractions),

@@ -8,13 +8,14 @@ from boldtailor._conventional import fit_designs
 from boldtailor._fit_diagnostics import delta_r2_activity, delta_r2_identity
 from boldtailor._conventional import nested_ols_delta
 from boldtailor.hrf_results import validate_selection
-from boldtailor._hrf_design import HRF_NORMALIZATION
+from boldtailor._hrf_design import event_normalization
 from boldtailor._constants import MIN_ONSET, OVERSAMPLING
 from boldtailor._hrf_glm_design import (
     compile_group_designs,
     design_identity,
     group_design_builder,
     group_diagnostics,
+    selected_reference_duration,
 )
 from boldtailor.hrf_glm_results import HrfAnalysisResult
 from boldtailor._fit_lifecycle import build_fit_provenance, fit_operation
@@ -46,9 +47,19 @@ class _FitContext:
 
 def _check_task_model(model, selection):
     if model.task_model is None:
-        if selection.task_model != TaskModel():
+        if selection.task_model.modulators:
             raise ValueError(
                 "selection used a task_model; set ModelSpec.task_model to the same model"
+            )
+        scaling = (model.event_scaling, model.reference_duration)
+        selected = (
+            selection.task_model.event_scaling,
+            selection.task_model.reference_duration,
+        )
+        if scaling != selected:
+            raise ValueError(
+                "ModelSpec event_scaling and reference_duration must match the "
+                "selection's task_model"
             )
         return
     if not selection.task_model.is_subset_of(model.task_model):
@@ -80,7 +91,9 @@ def _prepare(data, model, selection, signature, model_settings):
         feature_signature=signature,
         n_features=data.n_features,
         n_runs=data.n_runs,
-        hrf_normalization=HRF_NORMALIZATION,
+        hrf_normalization=event_normalization(model.event_scaling),
+        event_scaling=model.event_scaling,
+        reference_duration=selected_reference_duration(model, data.events),
         selection=identity_activity(selection.provenance),
         selection_analysis_fingerprint=selection.provenance.analysis_fingerprint,
         inference="conditional_on_selected_hrfs",

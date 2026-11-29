@@ -9,7 +9,7 @@ import nibabel as nib
 import numpy as np
 
 from boldtailor.cifti import scalar_artifact, spatial_signature
-from boldtailor.model import HRF_NORMALIZATION
+from boldtailor.model import event_normalization
 from boldtailor.publication import publish_artifact_set
 from boldtailor.reliability import library_indices
 from boldtailor.workflow.artifacts import (
@@ -48,7 +48,7 @@ def request_metadata(runs, root, library, limit, task_model):
         runs=records,
         model="task_model_leave_one_run_out",
         task_model=task_model.to_dict(),
-        hrf_normalization=HRF_NORMALIZATION,
+        hrf_normalization=event_normalization(task_model.event_scaling),
         oversampling=50,
         nuisance="motion24_top6_combined_acompcor_fmriprep_cosines_intercept",
         trimming="leading_nonsteady_volumes_original_acquisition_times",

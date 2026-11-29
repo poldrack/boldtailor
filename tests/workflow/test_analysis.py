@@ -9,7 +9,7 @@ from nilearn.glm.first_level import compute_regressor
 
 from boldtailor.task_detection import detect_task_model
 from boldtailor.workflow import analysis, hrf_maps, inputs
-from tests.oracles import scaled_condition
+from tests.oracles import reference_condition
 
 
 def independent_ols(runs, indices, library, ids):
@@ -28,10 +28,18 @@ def independent_ols(runs, indices, library, ids):
             )
             if e.response_time.isna().any():
                 amplitudes += (e.response_time.isna().astype(float),)
+            # The workflow's default time-on-task scaling; its events share
+            # one duration, which is the reference.
+            (reference,) = e.duration.unique()
             columns = [
                 compute_regressor(
-                    scaled_condition(
-                        e.onset, e.duration, a, candidate.kernel, run.frame_times
+                    reference_condition(
+                        e.onset,
+                        e.duration,
+                        a,
+                        candidate.kernel,
+                        run.frame_times,
+                        reference,
                     ),
                     candidate.kernel,
                     run.frame_times,
@@ -127,10 +135,12 @@ def test_glm_model_and_selection_share_the_detected_task_model(
     fitted = analysis.fit_glms(runs, root, blocks, model, selections=selections)
     assert fitted.designs
     for (run, cid), design in fitted.designs.items():
+        (reference,) = runs[run].events.duration.unique()
         expected = task_columns(
             expand_events(runs[run].events, model_task, run),
             runs[run].frame_times,
             small_library.candidates[cid].kernel,
+            reference_duration=reference,
         )
         np.testing.assert_array_equal(
             design.iloc[:, : expected.shape[1]].to_numpy(), expected.to_numpy()

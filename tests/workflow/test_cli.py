@@ -480,3 +480,17 @@ def test_dry_run_reports_a_later_sessions_problem(two_sessions, tmp_path, capsys
     assert plans[0]["problems"] == []
     assert plans[1]["problems"][0]["kind"] == "existing_results"
     assert "ses-nsd11" in captured.err
+
+
+def test_event_scaling_options_reach_settings(four_runs):
+    """--event-scaling and --reference-duration become workflow settings."""
+    root, _ = four_runs
+    defaults = cli.settings_from_args(cli.build_parser().parse_args(_argv(root)))
+    assert (defaults.event_scaling, defaults.reference_duration) == (
+        "time_on_task",
+        None,
+    )
+    args = cli.build_parser().parse_args(_argv(root, "--reference-duration", "1.5"))
+    assert cli.settings_from_args(args).reference_duration == 1.5
+    args = cli.build_parser().parse_args(_argv(root, "--event-scaling", "peak"))
+    assert cli.settings_from_args(args).event_scaling == "peak"

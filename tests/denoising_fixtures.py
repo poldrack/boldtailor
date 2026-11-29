@@ -20,7 +20,7 @@ from boldtailor.model import Modulator, TaskModel
 TR = 1.5
 RUN_LENGTHS = (72, 86, 79, 93)
 LIBRARY_PARAMETERS = [[3, 10, 0.5, 0.5, 2, 0, 36], [6, 16, 1.5, 2.5, 8, 2, 36]]
-RT_MODEL = TaskModel((Modulator("response_time"),))
+RT_MODEL = TaskModel((Modulator("response_time"),), event_scaling="peak")
 # Feature groups in column order; counts are kept small so tests stay fast.
 GROUP_SIZES = dict(task=6, rt=2, noise=12, constant=2, outside_task=2, outside_noise=2)
 

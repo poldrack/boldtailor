@@ -146,8 +146,13 @@ rebuilds grouped conventional designs on demand via
 - Candidate 0 in every library is Nilearn's canonical SPM kernel (32 s support)
   scaled to unit peak. Custom candidates have 36 s support (or 50 s for the 20
   empirical GLMsingle curves).
-- Every event's predicted response on the oversampled grid (`TR / 50`) is scaled
-  to peak at 1 (`HRF_NORMALIZATION = "peak_one_event_response"`).
+- Condition columns default to time-on-task scaling on the oversampled grid
+  (`TR / 50`): one amplitude per HRF, so a reference-duration event peaks at 1
+  (`TIME_ON_TASK_NORMALIZATION = "peak_one_reference_event"`), resolved once
+  per call across runs in `prepare_runs`, `compile_designs`, and the
+  selected-HRF GLM. Single-trial columns, and `event_scaling="peak"`, scale
+  each event's response to peak at 1
+  (`HRF_NORMALIZATION = "peak_one_event_response"`).
 - Under `method="cv"`, `select_hrfs` pools leave-one-run-out prediction errors
   for the `TaskModel` regressors against confound-adjusted signals, checking
   candidate rank and residual degrees of freedom lazily on proposed winners

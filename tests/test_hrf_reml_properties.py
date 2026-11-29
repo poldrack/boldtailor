@@ -10,6 +10,7 @@ from boldtailor.hrf_options import RemlHrfOptions
 from boldtailor.hrf_selection import select_hrfs
 from boldtailor.workflow.hrf_maps import selection_names, selection_values
 from tests.hrf_reml_fixtures import small_reml_problem
+from tests.oracles import PEAK
 
 
 def select(data, library, rho=0.2, **kwargs):
@@ -18,7 +19,7 @@ def select(data, library, rho=0.2, **kwargs):
         library=library,
         method="reml",
         reml_options=RemlHrfOptions(rho=rho),
-        **kwargs,
+        **{"task_model": PEAK, **kwargs},
     )
 
 

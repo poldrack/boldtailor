@@ -5,6 +5,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from tests.oracles import PEAK
+
 from boldtailor.data import subset_runs
 from boldtailor._hrf_reml import prepare_reml_groups, iter_trial_designs
 from boldtailor.hrf_options import RemlHrfOptions
@@ -20,9 +22,13 @@ def test_reml_selection_matches_engine(planted_reml_hrfs, rho):
     """The public adapter preserves engine winners, likelihoods, and qualifications."""
     data, library = planted_reml_hrfs
     options = RemlHrfOptions(rho=rho)
-    result = select_hrfs(data, library=library, method="reml", reml_options=options)
+    result = select_hrfs(
+        data, library=library, method="reml", reml_options=options, task_model=PEAK
+    )
     labels = ["a", "b", "c"]
-    groups = prepare_reml_groups(data, library, TaskModel(), options, labels)
+    groups = prepare_reml_groups(
+        data, library, TaskModel(event_scaling="peak"), options, labels
+    )
     expected = select_random_effects_design(
         groups, iter_trial_designs(data, library, [0, 1], labels), rho=rho
     )
@@ -43,8 +49,8 @@ def test_reml_selection_matches_engine(planted_reml_hrfs, rho):
 def test_cv_default_is_unchanged(planted_reml_hrfs):
     """Explicit CV produces the same values and identity as the existing default."""
     data, library = planted_reml_hrfs
-    default = select_hrfs(data, library=library)
-    explicit = select_hrfs(data, library=library, method="cv")
+    default = select_hrfs(data, library=library, task_model=PEAK)
+    explicit = select_hrfs(data, library=library, method="cv", task_model=PEAK)
     np.testing.assert_array_equal(default.hrf_indices, explicit.hrf_indices)
     np.testing.assert_array_equal(default.cv_r2, explicit.cv_r2)
     assert identity_activity(default.provenance) == identity_activity(
@@ -56,10 +62,10 @@ def test_reml_can_select_from_one_run(planted_reml_hrfs):
     """A valid restricted model does not require CV's second run."""
     data, library = planted_reml_hrfs
     single = subset_runs(data, [0])
-    result = select_hrfs(single, library=library, method="reml")
+    result = select_hrfs(single, library=library, method="reml", task_model=PEAK)
     assert result.hrf_indices[0] >= 0
     with pytest.raises(ValueError, match="two runs"):
-        select_hrfs(single, library=library)
+        select_hrfs(single, library=library, task_model=PEAK)
 
 
 @pytest.mark.parametrize(
@@ -87,7 +93,7 @@ def test_reml_records_fixed_model_and_rho(planted_reml_hrfs):
         RemlHrfOptions(reference_hrf_id=1),
     ]:
         selection = select_hrfs(
-            data, library=library, method="reml", reml_options=options
+            data, library=library, method="reml", reml_options=options, task_model=PEAK
         )
         activity = identity_activity(selection.provenance)
         assert activity["method"] == "reml"
@@ -105,13 +111,13 @@ def test_reml_selection_feeds_conventional_and_trial_fits(planted_reml_hrfs):
 
     data, library = planted_reml_hrfs
     selection = select_hrfs(
-        data, library=library, method="reml", feature_signature="axis"
+        data, library=library, method="reml", feature_signature="axis", task_model=PEAK
     )
     trials = fit_selected_hrfs(data, hrf_selection=selection, feature_signature="axis")
     assert np.isfinite(trials.run_betas[0][:, :2]).all()
     assert np.isnan(trials.run_betas[0][:, -1]).all()
     model = ModelSpec(
-        task_model=TaskModel(),
+        task_model=TaskModel(event_scaling="peak"),
         contrasts={"task": {"task": 1}},
         hrf_model="spm",
         noise_model="ols",
@@ -136,7 +142,9 @@ def test_canonical_only_reml_has_no_runner_up(planted_reml_hrfs):
     from boldtailor.hrf_library import HrfLibrary
 
     data, _ = planted_reml_hrfs
-    selection = select_hrfs(data, library=HrfLibrary.from_parameters([]), method="reml")
+    selection = select_hrfs(
+        data, library=HrfLibrary.from_parameters([]), method="reml", task_model=PEAK
+    )
     assert np.isnan(selection.reml.selection.gap).all()
     assert np.all(selection.hrf_indices[:2] == 0)
 
@@ -147,7 +155,13 @@ def test_reml_split_is_independent_of_test_signals(planted_reml_hrfs):
     from boldtailor.hrf_selection import evaluate_hrf_split
 
     data, library = planted_reml_hrfs
-    options = dict(library=library, method="reml", train_runs=[0], test_runs=[1, 2])
+    options = dict(
+        library=library,
+        method="reml",
+        train_runs=[0],
+        test_runs=[1, 2],
+        task_model=PEAK,
+    )
     base = evaluate_hrf_split(data, **options)
     changed = from_arrays(
         [data.signals[0], data.signals[1] * 7, data.signals[2] * -3],
@@ -178,7 +192,12 @@ def test_reml_split_matches_training_only_mean_prediction(planted_reml_hrfs):
 
     data, library = planted_reml_hrfs
     result = evaluate_hrf_split(
-        data, library=library, method="reml", train_runs=[0], test_runs=[1]
+        data,
+        library=library,
+        method="reml",
+        train_runs=[0],
+        test_runs=[1],
+        task_model=PEAK,
     )
     for feature in range(2):
         cid = result.training_selection.hrf_indices[feature]
@@ -212,7 +231,12 @@ def test_reml_split_rejects_overlapping_runs(planted_reml_hrfs):
     data, library = planted_reml_hrfs
     with pytest.raises(ValueError, match="disjoint"):
         evaluate_hrf_split(
-            data, library=library, method="reml", train_runs=[0], test_runs=[0]
+            data,
+            library=library,
+            method="reml",
+            train_runs=[0],
+            test_runs=[0],
+            task_model=PEAK,
         )
 
 
@@ -231,7 +255,12 @@ def test_reml_split_keeps_winner_when_test_mean_is_unestimable(planted_reml_hrfs
         data.signals, data.events, frame_times=data.frame_times, confounds=confounds
     )
     result = evaluate_hrf_split(
-        changed, library=library, method="reml", train_runs=[0], test_runs=[1]
+        changed,
+        library=library,
+        method="reml",
+        train_runs=[0],
+        test_runs=[1],
+        task_model=PEAK,
     )
     assert result.training_selection.hrf_indices[0] == 1
     assert np.isnan(result.test_r2[0])

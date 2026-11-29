@@ -56,6 +56,8 @@ string expressions or column-weight dicts.
 | `min_onset` | `-24.0` | Earliest modeled onset relative to the first frame, in seconds (`MIN_ONSET`) |
 | `noise_model` | `"ar1"` | `"ar1"` or `"ols"` |
 | `task_model` | `None` | `TaskModel` shared with HRF selection; requires `hrf_model` `"spm"` or `"glover"` and raw per-trial events |
+| `event_scaling` | `None` | Event scaling without a `task_model` (`None` means `"time_on_task"`); with a `task_model` it comes from the task model, and setting both raises `ValueError` |
+| `reference_duration` | `None` | Reference event length in seconds for time-on-task scaling without a `task_model` (same rule) |
 
 `contrast_names` preserves the order of `contrasts`. At least one nonzero t
 contrast is required; numeric vectors and F contrasts are rejected.
@@ -64,11 +66,12 @@ Additional exports in `boldtailor.model`:
 
 | Name | Purpose |
 | --- | --- |
-| `Modulator(column, missing="error", kind="numeric", levels=None, reference=None)` | Trial modulator specification (`missing` is `"error"` or `"indicator"`; `kind` is `"numeric"` or `"categorical"`) |
-| `TaskModel(modulators=())` | Shared task-regressor specification with `regressor_names`, `profiled_names`, `fingerprint`, `is_subset_of(other)`, and `to_dict()` |
+| `Modulator(column, missing="error", kind="numeric", levels=None, reference=None)` | Trial modulator specification (`missing` is `"error"` or `"indicator"`; `kind` is `"numeric"`, `"categorical"`, or `"duration"`) |
+| `TaskModel(modulators=(), event_scaling="time_on_task", reference_duration=None)` | Shared task-regressor specification with `regressor_names`, `profiled_names`, `event_scaling`, `reference_duration`, `fingerprint`, `is_subset_of(other)`, and `to_dict()` |
 | `level_name(value)` | Canonical text for a categorical value (`1`, `"1"`, `1.0` -> `"1"`), `None` for missing (`"n/a"`, `""`, NaN), or `ValueError` for booleans/infinities |
 | `DIAGNOSTIC_NOISE_MODEL` | `"ols"`, used for nested full/nuisance $\Delta R^2$ fits |
-| `HRF_NORMALIZATION` | `"peak_one_event_response"` |
+| `HRF_NORMALIZATION` | `"peak_one_event_response"` (peak scaling and single-trial columns) |
+| `event_normalization(event_scaling)` | Provenance normalization name for a scaling mode (`"peak_one_reference_event"` for time-on-task) |
 | `contrast_metadata(contrasts)` / `contrasts_from_metadata(metadata)` | Convert contrast mappings to and from JSON-serializable records |
 | `model_identity(model, *, hrf_model="keep")` | Return `ModelIdentity(activity, fingerprint, warnings)` |
 | `nuisance_model_settings(model)` | Nuisance-only model record (`events=False`, `noise_model="ols"`) |
@@ -81,13 +84,35 @@ called; `TaskModel` requires resolved modulators. With `missing="indicator"`,
 missing trials receive zero modulation and runs with missing values gain a
 `missing_<column>` regressor (`indicator_name`).
 
+`event_scaling` is `"time_on_task"` (default) or `"peak"`. Under time-on-task
+scaling every event of every condition column shares one amplitude per HRF,
+set so an event lasting `reference_duration` seconds peaks at one; a beta is
+the peak response to such an event, and percent signal change is
+`100 * beta / baseline` for that event length. Longer events give
+proportionally larger responses. With `reference_duration=None`, all events in
+all runs of a call must share one duration, which becomes the reference;
+otherwise selection and design compilation raise `ValueError`. The reference is
+resolved once per call, so every run and CV fold shares one scale. `"peak"`
+scales each event to its own unit peak (the behaviour before time-on-task
+scaling) and accepts no reference. Both settings enter equality, `to_dict()`,
+the fingerprint, and `is_subset_of`. Single-trial columns always peak at one
+per trial.
+
+A `Modulator` with `kind="duration"` adds one regressor `<column>_duration`:
+unit-height events at the trial onsets lasting the column's value in seconds
+(for example RT), scaled like every other column. It expresses an RT-duration
+component alongside fixed-duration conditions (Mumford et al.'s ConsDurRTDur).
+Values must be nonnegative; with `missing="indicator"`, missing trials get zero
+height plus a `missing_<column>` indicator with the trial's own duration.
+Duration modulators require time-on-task scaling.
+
 ## Conventional fits
 
 | Function | Returns |
 | --- | --- |
 | `boldtailor.design.compile_designs(data, model)` | Tuple of `CompiledDesign(matrix, excluded_event_count, min_onset_cutoff)` per run |
 | `boldtailor.design.compile_nuisance_designs(data, model)` | Corresponding per-run designs without task events |
-| `boldtailor.design.kernel_task_columns(frame_times, events, kernel, model, run)` | Nilearn task columns for one unit-peak kernel, with unit-peak event scaling and no drift/constant columns |
+| `boldtailor.design.kernel_task_columns(frame_times, events, kernel, model, run, reference_duration=None)` | Nilearn task columns for one unit-peak kernel, scaled by time on task to `reference_duration` (or each event to unit peak when it is `None`), with no drift/constant columns; `task_columns` takes the same keyword |
 | `boldtailor.fit.fit(data, model, *, hrf_selection=None, feature_signature=None)` | `AnalysisResult` (or `HrfAnalysisResult` when `hrf_selection` is given) |
 | `boldtailor.fit.task_delta_r2(data, model, full_result)` | `TaskDeltaR2Result`, from nested OLS fits |
 
@@ -463,8 +488,11 @@ From `boldtailor.logging`:
 
 Lower-level helpers exported for example and validation scripts include
 `expand_events`, `task_columns`, `hrf_model`, and `event_response_scales`
-(`boldtailor.design`); `prepare_runs` and `subset_runs`
-(`boldtailor.hrf_selection`); `fraction_grid`, `regularization`, and
+(`boldtailor.design`); `prepare_runs`, `subset_runs`,
+`set_design_cache_size(maxsize)`, and `design_cache_size()`
+(`boldtailor.hrf_selection`; the process-wide cache of signal-independent run
+designs holds 32 by default, each a few MB for a 500-candidate library;
+resizing empties it); `fraction_grid`, `regularization`, and
 `NORM_BASIS` (`boldtailor.fractional_ridge`); and `r_squared`, `validate_alpha`,
 and `compile_trial_run` (`boldtailor.single_trial`).
 

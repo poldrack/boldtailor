@@ -287,7 +287,6 @@ def main(argv=None):
             datasets=len(cases),
             sessions=sorted({c["session"] for c in cases}),
             default_n_jobs=DEFAULT_N_JOBS,
-            includes_oracle=True,
         )
         if args.list_cases:
             payload["cases"] = cases

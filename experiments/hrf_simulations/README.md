@@ -1,7 +1,9 @@
 # RT and HRF recovery simulations
 
-Implements the amplitude/duration comparison in [plan.md](plan.md), adapting
-the four task models in Mumford et al. (2024). All commands run from the
+Asks how RT models change cross-validated HRF selection
+([rt_selection_plan.md](rt_selection_plan.md)), using the generation and
+calibration design in [plan.md](plan.md) and the four task models in
+Mumford et al. (2024). All commands run from the
 repository root. No additional dependencies are required.
 
 ## Transfer only the simulation inputs
@@ -151,8 +153,8 @@ Use the CLI for individual cases, or Make's `CASE` and `REPLICATES` variables.
 
 Run variation uses separate random streams, preserving paired noise.
 The old RMS-scaling block is no longer generated: it changed the random-effect
-prior used by the former simulation-specific REML model. The current package
-uses native unit-peak trial responses. Passing `regressor_scaling="unit_rms"`
+prior used by the former simulation-specific REML model. Selection uses the
+package's native event scaling. Passing `regressor_scaling="unit_rms"`
 now raises an error rather than silently running a different model.
 
 Every selection model is evaluated with all four task models, including
@@ -309,63 +311,37 @@ loudly. Interrupted cases can be rerun. A file lock prevents duplicate writers.
 
 ## What is being fitted
 
-HRF identification calls `boldtailor.hrf_selection.select_hrfs` for both
-`method="cv"` and `method="reml"`. Each simulated dataset is fitted with CV,
-iid REML, and REML using a training-estimated AR(1) correlation. AR(1)-generated
-datasets also include REML with the known generating rho.
+HRF identification calls `boldtailor.hrf_selection.select_hrfs(method="cv")`
+(leave-one-run-out task prediction; at least two training runs). REML is no
+longer fitted; see [rt_selection_plan.md](rt_selection_plan.md). Every dataset
+is fitted with all four Mumford task models:
 
-| Identification model | Event duration | TaskModel columns |
-| --- | --- | --- |
-| ConsDurNoRT | Fixed duration | Task plus reference-coded trial type |
-| RTDur | Observed RT | Task plus reference-coded trial type |
-| ConsDurRTMod | Fixed duration | Task, reference-coded trial type, and raw RT |
+| Identification model | Event duration | TaskModel columns | Matched mechanism |
+| --- | --- | --- | --- |
+| ConsDurNoRT | Fixed duration | Task plus reference-coded trial type | none |
+| RTDur | Observed RT | Task plus reference-coded trial type | duration |
+| ConsDurRTMod | Fixed duration | Task, trial type, and raw RT | amplitude |
+| ConsDurRTDur | Fixed duration | Task, trial type, and an RT-duration column | additive_duration |
 
 Fixed duration is either 0.1 s or the observed stimulus duration (3 s in NSD).
 Identification uses valid trials only. Missing and incorrect trials enter
 separate, fixed canonical-HRF nuisance columns with their stimulus durations.
-These nuisance columns are shared by CV and REML. RTs are not centered or
-orthogonalized. The package adds its own intercept.
+RTs are not centered or orthogonalized. The package adds its own intercept.
 
-`ConsDurRTDur` remains an evaluation model but is not an identification model:
-it requires fixed-duration and RT-duration responses simultaneously, which
-the current package TaskModel does not represent. Explicit attempts to select
-with it raise an error. All four original models remain available for crossed
-contrast evaluation.
+**Event scaling:** selection uses the package's time-on-task scaling, with the
+convention's fixed duration (0.1 s or the shared stimulus duration) as the
+reference for all four models. Each event's response then grows with its
+duration, exactly as in generation and contrast evaluation (physical
+unit-height neural boxcars convolved with unit-peak HRFs; generation at 5 ms by
+FFT, evaluation by cumulative integrals at exact event boundaries), up to one
+constant per HRF. So every mechanism has an exactly matched selection model,
+recorded per row as `matched_model`; a noiseless test requires each matched
+model to recover an in-library truth.
 
-CV selects by leave-one-run-out task prediction and requires two training
-runs. REML uses the package's canonical-reference fixed mean (including the
-requested task columns) and one random-effect column per valid trial. It
-requires one estimable run. Variances are shared across runs per vertex.
-This differs from the former simulation-specific REML model, whose random
-effects were aggregated task and junk coefficients. A mean-only signal may
-now have no supported REML winner. Such results remain failures/undefined
-assignments; they are never replaced by a canonical HRF.
-
-**Normalization:** identification uses the package's unit-peak event responses.
-Generation and contrast evaluation retain physical unit-height neural boxcars
-convolved with unit-peak HRFs. Generation uses fractional-bin activity and FFT
-convolution at 5 ms; evaluation uses cumulative integrals at exact event
-boundaries. Longer durations retain their larger area in those two stages.
-Thus RT-duration identification is not an exact physical-unit matched model.
-The simulation tests the package as implemented; it does not change the
-package's normalization to improve recovery.
-
-Each score row records `selection_method`. `estimator=cv` uses CV;
-`iid`, `ar1`, and `ar1_oracle` denote the REML noise variants.
-`fits.json` stores package selection provenance and method-specific scores.
-CV scores are R²; REML criteria and gaps are likelihood comparisons.
-Winning and any-candidate search flags are retained, including unresolved
-losing candidates. CV has no REML provisional-search flag.
-Use a new output directory: manifests reject results from the older implementation.
-
-AR(1) estimation uses a fixed reference containing both duration conventions
-and RT mechanisms, shared by every fitted task model. Rho is estimated only
-from the simulated training runs with `boldtailor.ar1.estimate_rho`, pooled
-within each simulated vertex, with its projection-bias correction and
-[-0.8, 0.8] clipping. Replicates are never pooled for estimation. The
-signal-independent part of each run's reference (`boldtailor.ar1.prepare_reference`)
-is cached per run, so repeated fits pay one projection per run. AR(1)-generated cases additionally include a
-known-rho oracle diagnostic; calibration rho is otherwise hidden from fitting.
+Each score row records `selection_method="cv"` and the winning held-out
+`cv_r2`; `fits.json` stores package selection provenance and all CV scores.
+Use a new output directory: manifests reject results from older
+implementations, including the archived CV/REML run.
 
 ## Reporting
 
@@ -376,7 +352,12 @@ uv run python -m experiments.hrf_simulations.cli report \
 ```
 
 Outputs include conditional recovery means and Monte Carlo standard errors,
-unconditional failure rates, paired REML-minus-CV and AR(1)-minus-iid errors, split-half shape
+unconditional failure rates, signed peak-time, FWHM, onset and undershoot
+biases of the selected HRF, paired errors of each RT model minus the matched
+model on the same data (`paired.tsv`, `paired_summary.tsv`), how often each
+pair of RT models selects the same candidate (`agreement_summary.tsv`), which
+model wins on held-out CV R² per dataset (`identification.tsv`,
+`identification_summary.tsv`), split-half shape
 correlations, actual donor-versus-generated spectral diagnostics, and a recovery overview figure. Candidate
 curves and best attainable library errors are retained per case. The overview
 pools conditions descriptively; use the stratified tables for conclusions.

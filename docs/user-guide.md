@@ -337,14 +337,32 @@ With `missing="indicator"`, missing trials receive zero modulation and runs with
 missing values include a `missing_<column>` regressor whose amplitude is
 profiled per run.
 
-For all built-in SPM, Glover, and library HRFs, each event's predicted response
-on the oversampled grid is scaled to a peak of one (and library kernels are
-stored at unit peak). Betas therefore measure peak BOLD response in signal units
-independently of TR, oversampling, event duration, or selected HRF. Because
-longer event durations do not increase regressor peak height under unit-peak
-scaling, include duration as a modulator if you want duration-scaled amplitudes.
-Keep at least one HRF duration of scans after the final event so responses are
-not truncated at the end of a run.
+Library kernels are stored at unit peak, and for built-in SPM, Glover, and
+library HRFs, condition columns use **time-on-task scaling** by default: every
+event shares one amplitude per HRF, chosen so an event lasting the reference
+duration peaks at one. Betas therefore measure the peak BOLD response to a
+reference-duration event in signal units (percent signal change is
+`100 * beta / baseline` for that event length), independently of TR,
+oversampling, or selected HRF. Longer events give proportionally larger
+responses, so a variable-epoch model (duration = RT) encodes activity growing
+with time on task.
+
+When every event in every run shares one duration (for example NSD's 3-second
+images), that duration is the reference and each event peaks at one, matching
+GLMsingle. When durations vary, state the event length a beta describes;
+without it, selection and design compilation raise `ValueError`:
+
+```python
+rt_epochs = TaskModel(reference_duration=1.0)  # events have duration = RT
+```
+
+`TaskModel(event_scaling="peak")` instead scales every event to its own unit
+peak, so all events produce equal peak BOLD whatever their duration (the
+behaviour before time-on-task scaling). `Modulator(column, kind="duration")`
+adds one column of unit-height events lasting the column's value (for example
+RT) alongside fixed-duration conditions. Single-trial (beta-series) columns
+always peak at one per trial. Keep at least one HRF duration of scans after the
+final event so responses are not truncated at the end of a run.
 
 To evaluate selected HRFs on held-out runs, use `evaluate_hrf_split`:
 
@@ -595,6 +613,8 @@ without fitting. The same workflow is callable from Python via `WorkflowSettings
 | HRF selection | `--hrf-library` | `default`, `sobol`, `expanded`, or `canonical` (`default`) |
 | HRF selection | `--hrf-n-samples`, `--hrf-seed` | Sample count and seed for `default` or `sobol` (`512`, `0`) |
 | HRF selection | `--no-rt-in-hrf-selection` | Exclude `response_time` from HRF selection while keeping other modulators |
+| HRF selection | `--event-scaling {time_on_task,peak}` | Condition-column event scaling (`time_on_task`) |
+| HRF selection | `--reference-duration SECONDS` | Event length whose response peaks at one; required under `time_on_task` when event durations vary |
 | beta series | `--ridge-mode` | `fractional_cv`, `cv`, `fixed`, or `off` (`fractional_cv`) |
 | beta series | `--ridge-alpha` | Penalty for `--ridge-mode fixed` (`0.1`) |
 | beta series | `--ridge-fractions`, `--ridge-alphas` | Candidate grids for `fractional_cv` and `cv` |

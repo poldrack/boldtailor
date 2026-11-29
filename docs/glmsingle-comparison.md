@@ -92,10 +92,13 @@ Boldtailor does not require repeated stimuli:
 
 ## Beta scaling and outputs
 
-Both packages scale each event's predicted HRF response to unit peak (and store
-library kernels at unit peak), so single-trial betas represent peak BOLD
-response amplitude in native signal units regardless of TR, oversampling, or
-selected HRF ([GLMsingle normalization FAQ](https://glmsingle.readthedocs.io/en/latest/wiki.html#if-the-hrf-changes-from-voxel-to-voxel-doesn-t-that-pose-some-interpretation-difficulties-or-confounding-issues)).
+Both packages scale each single-trial event's predicted HRF response to unit
+peak (and store library kernels at unit peak), so single-trial betas represent
+peak BOLD response amplitude in native signal units regardless of TR,
+oversampling, or selected HRF. Boldtailor's condition-level columns use
+time-on-task scaling: one amplitude per HRF makes a reference-duration event
+peak at one, so with a single shared duration (as in NSD) this matches
+GLMsingle, while longer events give proportionally larger responses ([GLMsingle normalization FAQ](https://glmsingle.readthedocs.io/en/latest/wiki.html#if-the-hrf-changes-from-voxel-to-voxel-doesn-t-that-pose-some-interpretation-difficulties-or-confounding-issues)).
 In Boldtailor, Nilearn derivative and FIR bases keep Nilearn's scaling, and
 user-supplied callable kernels are used as given.
 

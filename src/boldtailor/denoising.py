@@ -198,14 +198,22 @@ def _onoff_terms(run, y, label):
     return run.block(CANONICAL).x, yr
 
 
-def onoff_r2(data, library, *, run_labels=None) -> np.ndarray:
+def onoff_model(task_model):
+    """The task-only model with ``task_model``'s event scaling."""
+    return task_model.replace(modulators=())
+
+
+def onoff_r2(data, library, *, run_labels=None, task_model=TaskModel()) -> np.ndarray:
     """GLMsingle ON-OFF R² per feature over all runs; NaN for zero energy.
+
+    The ON-OFF column uses ``task_model``'s event scaling; its modulators are
+    ignored.
 
     ``1 - sum_r ||M_r y_r - M_r x_r b||^2 / sum_r ||M_r y_r||^2`` with ``M_r``
     projecting off run r's confounds plus intercept and ``b`` shared.
     """
     labels = run_labels_for(data, run_labels)
-    runs = prepare_runs(data, library, TaskModel(), labels=labels)
+    runs = prepare_runs(data, library, onoff_model(task_model), labels=labels)
     terms = [_onoff_terms(*args) for args in zip(runs, data.signals, labels)]
     a = sum_arrays(x.T @ x for x, _ in terms)
     b = sum_arrays(x.T @ yr for x, yr in terms)
@@ -1239,7 +1247,9 @@ def _check_run_designs(data, labels, settings):
     if data.n_runs < 3:
         raise ValueError("denoising selection requires at least three runs")
     prepare_runs(data, settings.library, settings.task_model, labels=labels)
-    prepare_runs(data, settings.library, TaskModel(), labels=labels)
+    prepare_runs(
+        data, settings.library, onoff_model(settings.task_model), labels=labels
+    )
 
 
 def _digest(values, dtype) -> str:
@@ -1268,7 +1278,9 @@ def _pool(data, labels, settings):
         run_labels=labels,
         feature_signature=settings.feature_signature,
     )
-    statistic = onoff_r2(data, settings.library, run_labels=labels)
+    statistic = onoff_r2(
+        data, settings.library, run_labels=labels, task_model=settings.task_model
+    )
     runs = ", ".join(f"'{label}'" for label in labels)
     masks = pool_masks(
         statistic,

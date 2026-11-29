@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from boldtailor.cifti import spatial_signature
-from boldtailor.model import HRF_NORMALIZATION
+from boldtailor.model import event_normalization
 from boldtailor.hrf_library import HrfLibrary
 from boldtailor.workflow.inputs import (
     trimmed_sources,
@@ -80,7 +80,8 @@ def _matching_provenance(records, runs, root, library, maps, limit, task_model):
             or activity["oversampling"] != 50
             or activity["feature_signature"] != spatial_signature(brain, indices)
             or activity.get("task_model_fingerprint") != task_model.fingerprint
-            or activity.get("hrf_normalization") != HRF_NORMALIZATION
+            or activity.get("hrf_normalization")
+            != event_normalization(task_model.event_scaling)
         ):
             return False
         ids = np.asarray(selection["hrf_indices"])

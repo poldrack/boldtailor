@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests.oracles import PEAK
+
 from boldtailor.data import from_arrays
 from boldtailor.fit import fit, task_delta_r2
 from boldtailor.fractional_ridge import score_fraction_candidates
@@ -69,6 +71,7 @@ def glm_problem(complete_sources):
         contrasts={"face_gt_house": {"face": 1.0, "house": -1.0}},
         drift_model=None,
         noise_model="ols",
+        event_scaling="peak",
     )
     data = from_arrays(signals, events, tr=2.0, sources=complete_sources(1))
     return data, model, fit(data, model)
@@ -123,6 +126,7 @@ def selected_glm_problem(selected_fixture, complete_sources):
         contrasts={"stimulus": {"stimulus": 1}},
         confounds=("motion",),
         noise_model="ols",
+        event_scaling="peak",
     )
     kwargs = dict(hrf_selection=selection, feature_signature="ordered-axis")
     return glm_data, model, kwargs, fit(glm_data, model, **kwargs)
@@ -161,11 +165,11 @@ def _single_trial_calls(selected_fixture):
 def _selection_calls(selected_fixture):
     data, selection = selected_fixture
     library = selection.library
-    split = dict(library=library, train_runs=[0, 1], test_runs=[2])
+    split = dict(library=library, train_runs=[0, 1], test_runs=[2], task_model=PEAK)
     return {
         "hrf_selection": (
-            lambda: select_hrfs(data, library=library),
-            lambda: select_hrfs(data, library="not a library"),
+            lambda: select_hrfs(data, library=library, task_model=PEAK),
+            lambda: select_hrfs(data, library="not a library", task_model=PEAK),
         ),
         "hrf_independent_evaluation": (
             lambda: evaluate_hrf_split(data, **split),
@@ -372,10 +376,12 @@ def sourced_calls(selected_fixture, selected_glm_problem, complete_sources):
     )
     library = selection.library
     glm_data, model, kwargs, _ = selected_glm_problem
-    split = dict(library=library, train_runs=[0, 1], test_runs=[2])
+    split = dict(library=library, train_runs=[0, 1], test_runs=[2], task_model=PEAK)
 
     def choose(target):
-        return select_hrfs(target, library=library, feature_signature="ordered-axis")
+        return select_hrfs(
+            target, library=library, feature_signature="ordered-axis", task_model=PEAK
+        )
 
     def selected_fit():
         return fit_selected_hrfs(

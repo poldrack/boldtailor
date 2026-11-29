@@ -3,6 +3,8 @@
 import numpy as np
 import pytest
 
+from tests.oracles import PEAK
+
 from boldtailor.hrf_options import RemlHrfOptions
 from boldtailor.hrf_selection import select_hrfs
 from tests.hrf_reml_fixtures import small_reml_problem
@@ -19,7 +21,11 @@ def test_public_selection_matches_dense_restricted_likelihood(rho):
         ratio, _ = dense_fit(data.signals, fixed, [z] * 2, rho=rho)
         criteria.append(dense_criterion(data.signals, fixed, [z] * 2, ratio[0], rho)[0])
     result = select_hrfs(
-        data, library=library, method="reml", reml_options=RemlHrfOptions(rho=rho)
+        data,
+        library=library,
+        method="reml",
+        reml_options=RemlHrfOptions(rho=rho),
+        task_model=PEAK,
     )
     assert result.hrf_indices[0] == np.argmin(criteria)
     np.testing.assert_allclose(
@@ -33,7 +39,11 @@ def test_waveform_recovery_improves_with_trial_signal():
     for effect in (0.0, 0.3, 4.0):
         data, library, designs = small_reml_problem(n_features=96, effect=effect)
         result = select_hrfs(
-            data, library=library, method="reml", reml_options=RemlHrfOptions(rho=0.2)
+            data,
+            library=library,
+            method="reml",
+            reml_options=RemlHrfOptions(rho=0.2),
+            task_model=PEAK,
         )
         correlations = np.array(
             [np.corrcoef(z.ravel(), designs[1].ravel())[0, 1] for z in designs]
@@ -59,6 +69,7 @@ def test_reference_mean_misspecification_changes_apparent_trial_variance():
             library=library,
             method="reml",
             reml_options=RemlHrfOptions(rho=0.2, reference_hrf_id=ref),
+            task_model=PEAK,
         )
         for ref in (0, 1)
     ]

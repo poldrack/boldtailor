@@ -9,6 +9,8 @@ run's energy after projecting off that run's [confounds, 1] alone.
 import numpy as np
 import pandas as pd
 import pytest
+
+from tests.oracles import PEAK
 from scipy.linalg import block_diag, orth
 
 from boldtailor.denoising import (
@@ -40,7 +42,7 @@ def fixture():
 
 @pytest.fixture(scope="module")
 def statistic(fixture):
-    return onoff_r2(fixture.data, fixture.library)
+    return onoff_r2(fixture.data, fixture.library, task_model=PEAK)
 
 
 def rebuild(data, *, signals=None, events=None, confounds=None):
@@ -55,7 +57,7 @@ def rebuild(data, *, signals=None, events=None, confounds=None):
 def canonical_regressor(data, run, library):
     columns = run_task_columns(
         data.events[run],
-        TaskModel(),
+        TaskModel(event_scaling="peak"),
         data.frame_times[run],
         hrf_model(library.candidates[0]),
         run=run,
@@ -140,9 +142,15 @@ def test_onoff_r2_ignores_modulators_and_uses_canonical_hrf(fixture, statistic):
     ]
     changed = rebuild(fixture.data, events=events)
     library = HrfLibrary.from_parameters([[8, 20, 2, 3, 10, 3, 36]])
-    np.testing.assert_array_equal(onoff_r2(changed, fixture.library), statistic)
+    np.testing.assert_array_equal(
+        onoff_r2(changed, fixture.library, task_model=PEAK), statistic
+    )
     np.testing.assert_allclose(
-        onoff_r2(fixture.data, library), statistic, rtol=0, atol=1e-12, equal_nan=True
+        onoff_r2(fixture.data, library, task_model=PEAK),
+        statistic,
+        rtol=0,
+        atol=1e-12,
+        equal_nan=True,
     )
 
 
@@ -153,14 +161,16 @@ def test_onoff_r2_handles_categorical_events(fixture, statistic):
         for e in fixture.data.events
     ]
     changed = rebuild(fixture.data, events=events)
-    np.testing.assert_array_equal(onoff_r2(changed, fixture.library), statistic)
+    np.testing.assert_array_equal(
+        onoff_r2(changed, fixture.library, task_model=PEAK), statistic
+    )
 
 
 def test_onoff_r2_uses_every_run_with_its_own_nuisance(fixture):
     """Verify ON-OFF R-squared uses every run with its own nuisance."""
     subset = subset_runs(fixture.data, [0, 2, 3])
     expected = oracle_onoff(subset, fixture.library)
-    got = onoff_r2(subset, fixture.library)
+    got = onoff_r2(subset, fixture.library, task_model=PEAK)
     np.testing.assert_allclose(got, expected, rtol=0, atol=1e-10, equal_nan=True)
 
 
@@ -171,7 +181,12 @@ def test_onoff_design_errors_name_the_run_label(fixture):
     events[2].loc[0, "onset"] = fixture.data.frame_times[2][-1] + 10.0
     data = rebuild(fixture.data, events=events)
     with pytest.raises(ValueError, match="run 'sesC'"):
-        onoff_r2(data, fixture.library, run_labels=("sesA", "sesB", "sesC", "sesD"))
+        onoff_r2(
+            data,
+            fixture.library,
+            run_labels=("sesA", "sesB", "sesC", "sesD"),
+            task_model=PEAK,
+        )
 
 
 # ---- pool and scoring masks (GLMsingle badR2 / pcR2cutoff) ---------------------

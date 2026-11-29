@@ -62,7 +62,7 @@ def test_wide_random_design_reaches_reml(reml_hrf_problem):
     events = pd.DataFrame({"onset": np.linspace(0, 10, 30), "duration": np.zeros(30)})
     data = from_arrays(np.random.default_rng(3).normal(size=(20, 2)), events, tr=1.0)
     groups = adapter.prepare_reml_groups(
-        data, library, TaskModel(), RemlHrfOptions(), ["wide"]
+        data, library, TaskModel(event_scaling="peak"), RemlHrfOptions(), ["wide"]
     )
     random = next(adapter.iter_trial_designs(data, library, [0], ["wide"]))
     assert random[0].shape == (20, 30)

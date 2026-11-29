@@ -9,10 +9,14 @@ import numpy as np
 import pandas as pd
 from filelock import FileLock
 
+from boldtailor.hrf_selection import design_cache_size, set_design_cache_size
 from experiments.hrf_estimation.splits import make_splits
 from experiments.hrf_simulations.dataset import generate
 from experiments.hrf_simulations.design import task_design
-from experiments.hrf_simulations.selection_inputs import IDENTIFICATION_MODELS
+from experiments.hrf_simulations.selection_inputs import (
+    IDENTIFICATION_MODELS,
+    MATCHED_MODEL,
+)
 from experiments.hrf_simulations.fitting import DesignCache, fit
 from experiments.hrf_simulations.evaluation import evaluate_crossed
 from experiments.hrf_simulations.io import (
@@ -27,6 +31,10 @@ from experiments.hrf_simulations.metrics import TIMES, curve, library_floor, rec
 from experiments.hrf_simulations.truths import truth_library
 
 _CACHE = DesignCache()
+# One session's signal-independent package designs (4 models x 12 runs x 2
+# conventions = 96, plus headroom; ~6 MB each), so a worker builds them once
+# per session instead of once per case.
+SESSION_DESIGNS = 128
 
 
 def implementation_fingerprint():
@@ -44,8 +52,6 @@ def implementation_fingerprint():
             "inputs.py",
             "timing.py",
             "design.py",
-            "reml_selection.py",
-            "package_selection.py",
             "regularized_noise.py",
             "scoring.py",
             "splits.py",
@@ -113,9 +119,7 @@ def _reconstruction(runs, targets, candidate, model, convention):
     )
 
 
-def _fit_case(
-    data, targets, truth, library, case, profile, models, evaluations, settings
-):
+def _fit_case(data, targets, truth, library, case, models, evaluations, settings):
     lookup = {r.run_id: r for r in data}
     signals = dict(zip(lookup, targets, strict=True))
     conventions = (
@@ -126,87 +130,63 @@ def _fit_case(
     rows, curves, details, crossed = [], [], [], []
     benchmarks = {}
     fitted = {}
-    estimators = (
-        ("cv", "iid", "ar1", "ar1_oracle")
-        if case["noise"] == "ar1"
-        else ("cv", "iid", "ar1")
-    )
     for convention in conventions:
         for model in models:
-            # Pure RTDur columns do not depend on convention; still report both
-            # labels for balanced comparisons, but reuse their identical fits.
-            for estimator in estimators:
-                for label, train_ids, test_ids in evaluations:
-                    start = time.monotonic()
-                    key = (
+            for label, train_ids, test_ids in evaluations:
+                start = time.monotonic()
+                # Pure RTDur columns do not depend on the convention (only its
+                # reference scale, which CV ignores); report both labels for
+                # balanced comparisons, but reuse their identical fits.
+                key = (model, None if model == "RTDur" else convention, label)
+                if key not in fitted:
+                    fitted[key] = fit(
+                        [lookup[k] for k in train_ids],
+                        library,
                         model,
-                        None if model == "RTDur" else convention,
-                        estimator,
-                        label,
+                        convention,
+                        cache=_CACHE,
+                        settings=settings,
                     )
-                    if key not in fitted:
-                        fitted[key] = fit(
-                            [lookup[k] for k in train_ids],
-                            library,
-                            model,
-                            convention,
-                            "iid" if estimator in ("cv", "iid") else "ar1",
-                            method="cv" if estimator == "cv" else "reml",
-                            oracle_rho=(
-                                profile["rho"] if estimator == "ar1_oracle" else None
-                            ),
-                            cache=_CACHE,
-                            settings=settings,
-                        )
-                    result = fitted[key]
-                    candidate = result.kernels[0]
-                    score = _reconstruction(
+                result = fitted[key]
+                candidate = result.kernels[0]
+                score = _reconstruction(
+                    [lookup[k] for k in test_ids],
+                    [signals[k] for k in test_ids],
+                    candidate,
+                    model,
+                    convention,
+                )
+                rows.append(
+                    dict(
+                        **{k: v for k, v in case.items() if k != "convention"},
+                        generating_convention=case["convention"],
+                        convention=convention,
+                        model=model,
+                        matched_model=MATCHED_MODEL[case["mechanism"]],
+                        selection_method="cv",
+                        split=label,
+                        status=result.status[0],
+                        cv_r2=result.diagnostics["cv_r2"][0],
+                        seconds=time.monotonic() - start,
+                        **recovery(candidate, truth),
+                        **score,
+                    )
+                )
+                crossed.extend(
+                    evaluate_crossed(
                         [lookup[k] for k in test_ids],
                         [signals[k] for k in test_ids],
                         candidate,
-                        model,
+                        truth,
                         convention,
+                        rows[-1],
+                        benchmarks,
                     )
-                    rho_true = (
-                        profile["rho"]
-                        if case["noise"] == "ar1"
-                        else 0.0 if case["noise"] == "white" else np.nan
-                    )
-                    rows.append(
-                        dict(
-                            **{k: v for k, v in case.items() if k != "convention"},
-                            generating_convention=case["convention"],
-                            convention=convention,
-                            model=model,
-                            estimator=estimator,
-                            selection_method=result.diagnostics["selection_method"],
-                            split=label,
-                            status=result.status[0],
-                            provisional=result.diagnostics.get("provisional", [None])[
-                                0
-                            ],
-                            rho=result.diagnostics["rho"],
-                            rho_true=rho_true,
-                            seconds=time.monotonic() - start,
-                            **recovery(candidate, truth),
-                            **score,
-                        )
-                    )
-                    crossed.extend(
-                        evaluate_crossed(
-                            [lookup[k] for k in test_ids],
-                            [signals[k] for k in test_ids],
-                            candidate,
-                            truth,
-                            convention,
-                            rows[-1],
-                            benchmarks,
-                        )
-                    )
-                    curves.append(
-                        curve(candidate) if candidate else np.full(len(TIMES), np.nan)
-                    )
-                    details.append(result.diagnostics)
+                )
+                curves.append(
+                    curve(candidate) if candidate else np.full(len(TIMES), np.nan)
+                )
+                details.append(result.diagnostics)
     return pd.DataFrame(rows), np.asarray(curves), details, pd.DataFrame(crossed)
 
 
@@ -220,6 +200,8 @@ def run_case(
     splits=True,
     settings=None,
 ):
+    if design_cache_size() < SESSION_DESIGNS:
+        set_design_cache_size(SESSION_DESIGNS)
     folder = Path(destination)
     folder.mkdir(parents=True, exist_ok=True)
     with FileLock(str(folder / ".lock")):
@@ -254,13 +236,12 @@ def _run_locked(runs, library, profile, case, folder, models, splits, settings):
         truth=dict(kind=truth.kind, parameters=truth.parameters, curve=curve(truth)),
         profile={k: v for k, v in profile.items() if k != "runs"},
         library_floor=library_floor(truth, library),
-        conventions="generation/evaluation: physical unit-height boxcars; identification: package unit-peak event responses",
+        conventions="generation/evaluation: physical unit-height boxcars; identification: package time-on-task event scaling (equivalent up to one constant per HRF)",
         identification=dict(
             entry_point="boldtailor.hrf_selection.select_hrfs",
-            methods=["cv", "reml"],
-            reference_hrf_id=0,
+            method="cv",
+            event_scaling="time_on_task, reference = convention fixed duration",
             junk="fixed canonical missing/incorrect nuisance",
-            reml_random_effects="independent valid-trial deviations",
         ),
         evaluation="OLS amplitudes refit on evaluation runs; HRF only held out for halves",
     )
@@ -275,7 +256,7 @@ def _run_locked(runs, library, profile, case, folder, models, splits, settings):
     start = time.monotonic()
     data, targets, metadata = generate(runs, truth, profile, case)
     table, curves, details, crossed = _fit_case(
-        data, targets, truth, library, case, profile, models, evaluations, settings
+        data, targets, truth, library, case, models, evaluations, settings
     )
     floor = manifest["library_floor"]["min_curve_rmse"]
     table["library_floor_rmse"] = floor

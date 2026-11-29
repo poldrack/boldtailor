@@ -5,6 +5,8 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 import pytest
+
+from tests.oracles import PEAK
 from nilearn.glm import compute_contrast
 from nilearn.glm.first_level import run_glm
 
@@ -84,7 +86,9 @@ def test_canonical_assignment_matches_existing_api(hrf_glm_problem, noise_model)
         frame_times=data.frame_times,
         confounds=data.confounds,
     )
-    selection = select_hrfs(selection_data, library=HrfLibrary.from_parameters([]))
+    selection = select_hrfs(
+        selection_data, library=HrfLibrary.from_parameters([]), task_model=PEAK
+    )
     model = model.replace(hrf_model="spm", noise_model=noise_model)
     actual = fit(data, model, hrf_selection=selection)
     expected = fit(data, model)
@@ -255,7 +259,9 @@ def test_all_undefined_hrfs_return_nan_maps(hrf_glm_problem):
         frame_times=data.frame_times,
         confounds=data.confounds,
     )
-    selection = select_hrfs(constant, library=HrfLibrary.from_parameters([]))
+    selection = select_hrfs(
+        constant, library=HrfLibrary.from_parameters([]), task_model=PEAK
+    )
     result = fit(data, model, hrf_selection=selection)
     assert np.isnan(result.r2).all()
     assert np.isnan(result.z_score("stimulus")).all()
@@ -351,7 +357,9 @@ def _undefined_selection(data):
         frame_times=data.frame_times,
         confounds=data.confounds,
     )
-    return select_hrfs(constant, library=HrfLibrary.from_parameters([]))
+    return select_hrfs(
+        constant, library=HrfLibrary.from_parameters([]), task_model=PEAK
+    )
 
 
 @pytest.mark.parametrize(
@@ -382,7 +390,8 @@ def _nsd_model():
         (
             Modulator("response_time", missing="indicator"),
             Modulator("trial_type"),
-        )
+        ),
+        event_scaling="peak",
     )
 
 
@@ -518,10 +527,17 @@ def test_selected_glm_setting_mismatch_names_the_required_values(
     ("model_changes", "selection_task_model", "message"),
     [
         ({"task_model": None}, None, "task_model"),
-        ({"task_model": TaskModel((_RT_INDICATOR,))}, None, "task_model"),
+        (
+            {"task_model": TaskModel((_RT_INDICATOR,), event_scaling="peak")},
+            None,
+            "task_model",
+        ),
         (
             {},
-            TaskModel((_RT_INDICATOR, Modulator("trial_type", missing="indicator"))),
+            TaskModel(
+                (_RT_INDICATOR, Modulator("trial_type", missing="indicator")),
+                event_scaling="peak",
+            ),
             "task_model",
         ),
         ({"oversampling": 20}, None, "oversampling|min_onset"),
@@ -556,7 +572,7 @@ def test_selected_glm_accepts_selection_on_a_subset_task_model(task_model_proble
     from boldtailor.model import Modulator, TaskModel
 
     data, model, selection, library = task_model_problem
-    subset = TaskModel((Modulator("trial_type"),))
+    subset = TaskModel((Modulator("trial_type"),), event_scaling="peak")
     narrow = select_hrfs(
         data, library=library, feature_signature="axis-tm", task_model=subset
     )
@@ -577,7 +593,9 @@ def test_selected_glm_accepts_selection_on_a_subset_task_model(task_model_proble
     assert activity["task_model_fingerprint"] == model.task_model.fingerprint
     assert activity["selection_task_model_fingerprint"] == subset.fingerprint
     assert np.isfinite(result.effect("response_time")).all()
-    plain = select_hrfs(data, library=library, feature_signature="axis-tm")
+    plain = select_hrfs(
+        data, library=library, feature_signature="axis-tm", task_model=PEAK
+    )
     assert fit(
         data, model, hrf_selection=plain, feature_signature="axis-tm"
     ).group_design_provenance
@@ -588,7 +606,9 @@ def test_selected_glm_reports_design_errors_with_the_run_once(task_model_problem
     from boldtailor.model import Modulator, TaskModel
 
     data, model, selection, library = task_model_problem
-    strict = TaskModel((Modulator("response_time", missing="error"),))
+    strict = TaskModel(
+        (Modulator("response_time", missing="error"),), event_scaling="peak"
+    )
     complete = from_arrays(
         data.signals,
         [e.assign(response_time=1.0 + e.index) for e in data.events],

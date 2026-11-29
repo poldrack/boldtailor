@@ -48,7 +48,7 @@ def test_crossed_evaluation_and_floor(tmp_path, tiny_case):
         splits=False,
     )
     crossed = pd.read_csv(folder / "crossed_scores.tsv", sep="\t")
-    assert len(crossed) == 16
+    assert len(crossed) == 4  # one CV selection model x four evaluation models
     assert crossed.evaluation_model.nunique() == 4
     assert (scores.loc[~scores.failed, "curve_rmse_excess"] >= 0).all()
     matched = crossed[crossed.evaluation_model == "ConsDurRTMod"]

@@ -24,6 +24,7 @@ from boldtailor._design_inputs import validate_events, validate_onsets
 from boldtailor._hrf_design import event_response_scales, hrf_model
 from boldtailor._single_trial_fit import prepare_trial_betas, validate_alpha
 from boldtailor.data import from_arrays
+from boldtailor.model import TaskModel
 from boldtailor.provenance import ProvenanceRecord, RunSources, SourceRef
 
 _NILEARN_SHAPES = {"spm": spm_hrf, "glover": glover_hrf}
@@ -376,3 +377,21 @@ def replace_indices(selection, indices):
     ).hexdigest()
     provenance = ProvenanceRecord.from_dict(record)
     return replace(selection, hrf_indices=indices, provenance=provenance)
+
+
+# Per-event peak scaling, as every legacy oracle in this module assumes.
+PEAK = TaskModel(event_scaling="peak")
+
+
+def reference_condition(
+    onsets, durations, amplitudes, kernel_fn, times, reference, oversampling=50
+):
+    """Nilearn condition rows sharing one time-on-task scale: a grid-aligned
+    ``reference``-second boxcar convolved with the kernel peaks at one."""
+    tr = float(np.min(np.diff(np.asarray(times, dtype=float))))
+    kernel = kernel_fn(tr, oversampling)
+    count = max(1, int(np.ceil(reference / (tr / oversampling) - 1e-9)))
+    scale = 1 / np.convolve(np.ones(count), kernel).max()
+    onsets = np.asarray(onsets, dtype=float)
+    amplitudes = np.broadcast_to(np.asarray(amplitudes, dtype=float), onsets.shape)
+    return np.array([onsets, durations, amplitudes * scale], dtype=float)

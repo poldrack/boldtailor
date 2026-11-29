@@ -79,21 +79,15 @@ def test_complete_case_resume_corruption_and_report(tmp_path, tiny_case):
     runs, library, profile, case = tiny_case
     folder = tmp_path / "case-test"
     result = run_case(runs, library, profile, case, folder)
-    assert (
-        len(result) == 36
-    )  # 3 models x (CV, iid REML, estimated/oracle AR1 REML) x 3 fits
-    assert set(result.model) == {"ConsDurNoRT", "RTDur", "ConsDurRTMod"}
-    assert set(result.selection_method) == {"cv", "reml"}
+    assert len(result) == 12  # 4 CV selection models x 3 fits
+    assert set(result.model) == {"ConsDurNoRT", "RTDur", "ConsDurRTMod", "ConsDurRTDur"}
+    assert set(result.selection_method) == {"cv"}
     assert set(result.split) == {"full", "half1", "half2"}
-    assert set(result.estimator) == {"cv", "iid", "ar1", "ar1_oracle"}
-    for name in (
-        "candidate_id",
-        "curve_rmse",
-        "failed",
-        "rho",
-        "task_reconstruction_rmse",
-    ):
+    assert set(result.matched_model) == {"ConsDurRTMod"}
+    for name in ("candidate_id", "curve_rmse", "failed", "task_reconstruction_rmse"):
         assert name in result
+    for name in ("estimator", "rho", "rho_true", "provisional"):
+        assert name not in result
     stamp = (folder / "scores.tsv").stat().st_mtime_ns
     cached = run_case(runs, library, profile, case, folder)
     assert len(cached) == len(result)
@@ -102,11 +96,12 @@ def test_complete_case_resume_corruption_and_report(tmp_path, tiny_case):
         run_case(runs, library, profile, {**case, "gamma": 0.9}, folder)
     build_report(tmp_path, tmp_path / "report")
     summary = pd.read_csv(tmp_path / "report/summary.tsv", sep="\t")
-    assert summary.n.sum() == 36
+    assert summary.n.sum() == 12
+    assert "estimator" not in summary
     assert (tmp_path / "report/recovery.png").is_file()
     assert (tmp_path / "report/paired.tsv").is_file()
     stability = pd.read_csv(tmp_path / "report/stability.tsv", sep="\t")
-    assert len(stability) == 12
+    assert len(stability) == 4
     assert "half_shape_correlation" in stability
     with (folder / "scores.tsv").open("a") as out:
         out.write("corruption")
@@ -114,8 +109,8 @@ def test_complete_case_resume_corruption_and_report(tmp_path, tiny_case):
         run_case(runs, library, profile, case, folder)
 
 
-def test_noiseless_case_and_zero_signal_metrics(tmp_path, tiny_case):
-    """Verify noiseless case and zero signal metrics."""
+def test_noiseless_matched_case_recovers_the_truth(tmp_path, tiny_case):
+    """Noise-free data selected with the matched model recover the true HRF."""
     from experiments.hrf_simulations.runner import run_case
 
     runs, library, profile, case = tiny_case
@@ -128,14 +123,9 @@ def test_noiseless_case_and_zero_signal_metrics(tmp_path, tiny_case):
         models=("ConsDurRTMod",),
         splits=False,
     )
-    # Noiseless data need not hit a search boundary when the fitted task model
-    # differs from the generating model. The table must retain the actual
-    # comparison's qualification, rather than infer it from the noise level.
     fits = json.loads((tmp_path / "noiseless/fits.json").read_text())
-    assert [f["selection_method"] for f in fits] == ["cv", "reml", "reml", "reml"]
-    assert result.loc[result.selection_method == "reml", "provisional"].tolist() == [
-        f["provisional"][0] for f in fits if f["selection_method"] == "reml"
-    ]
+    assert [f["selection_method"] for f in fits] == ["cv"]
+    assert result.curve_rmse.tolist() == [0.0]
 
 
 def test_cli_plan_does_not_require_nsd(capsys):
@@ -171,46 +161,61 @@ def test_failure_rate_includes_failed_estimates():
             noise=["ar1"] * 2,
             snr=[0.5] * 2,
             model=["ConsDurRTMod"] * 2,
-            estimator=["iid"] * 2,
             split=["full"] * 2,
             failed=[False, True],
-            provisional=[True, False],
             curve_rmse=[0.1, np.nan],
             peak_absolute_error=[0.0, np.nan],
+            peak_bias_seconds=[0.0, np.nan],
         )
     )
     out = summarize(rows)
     assert out.n.iloc[0] == 2
     assert out.failure_rate.iloc[0] == 0.5
     assert out.curve_rmse_mean.iloc[0] == 0.1
-    assert out.n_qualified.iloc[0] == 2
-    assert out.n_provisional.iloc[0] == 1
-    assert out.provisional_rate.iloc[0] == 0.5
-    legacy = summarize(rows.drop(columns="provisional"))
-    assert legacy.n_qualified.iloc[0] == 0
-    assert np.isnan(legacy.provisional_rate.iloc[0])
 
 
-def test_paired_report_compares_reml_with_cv():
-    """Paired errors compare both REML noise models against CV on the same case."""
+def test_paired_report_compares_each_model_with_the_matched_model():
+    """Paired errors subtract the matched model's error on the same data."""
     from experiments.hrf_simulations.reporting import paired_differences
 
+    models = ["ConsDurNoRT", "RTDur", "ConsDurRTMod", "ConsDurRTDur"]
     table = pd.DataFrame(
         dict(
-            id=["one"] * 3,
-            model=["ConsDurNoRT"] * 3,
-            convention=["brief"] * 3,
-            split=["full"] * 3,
-            session=[11] * 3,
-            truth=["canonical"] * 3,
-            mechanism=["none"] * 3,
-            noise=["white"] * 3,
-            snr=[1.0] * 3,
-            repeat=[0] * 3,
-            estimator=["cv", "iid", "ar1"],
-            curve_rmse=[0.4, 0.2, 0.3],
+            id=["one"] * 4,
+            model=models,
+            matched_model=["ConsDurRTMod"] * 4,
+            convention=["brief"] * 4,
+            split=["full"] * 4,
+            session=[11] * 4,
+            truth=["canonical"] * 4,
+            mechanism=["amplitude"] * 4,
+            noise=["white"] * 4,
+            snr=[1.0] * 4,
+            repeat=[0] * 4,
+            curve_rmse=[0.4, 0.5, 0.1, np.nan],
+            peak_bias_seconds=[1.0, 2.0, 0.0, np.nan],
         )
     )
-    paired = paired_differences(table)
-    assert paired["iid_minus_cv_rmse"].iloc[0] == pytest.approx(-0.2)
-    assert paired["ar1_minus_cv_rmse"].iloc[0] == pytest.approx(-0.1)
+    paired = paired_differences(table).set_index("model")
+    np.testing.assert_allclose(
+        paired.curve_rmse_minus_matched.loc[models], [0.3, 0.4, 0.0, np.nan]
+    )
+    np.testing.assert_allclose(
+        paired.peak_bias_minus_matched.loc[models], [1.0, 2.0, 0.0, np.nan]
+    )
+
+
+def test_running_a_case_keeps_a_session_of_designs_cached(tmp_path, tiny_case):
+    """Signal-independent designs for every model, run and convention stay cached."""
+    from boldtailor.hrf_selection import design_cache_size, set_design_cache_size
+    from experiments.hrf_simulations.runner import SESSION_DESIGNS, run_case
+
+    original = design_cache_size()
+    try:
+        set_design_cache_size(32)
+        runs, library, profile, case = tiny_case
+        run_case(runs, library, profile, case, tmp_path / "case", splits=False)
+        assert SESSION_DESIGNS >= 4 * 12 * 2
+        assert design_cache_size() == SESSION_DESIGNS
+    finally:
+        set_design_cache_size(original)

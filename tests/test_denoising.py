@@ -75,7 +75,7 @@ def full_data(fixture):
     selection = select_hrfs(
         fixture.data, library=fixture.library, task_model=fixture.task_model
     )
-    statistic = onoff_r2(fixture.data, fixture.library)
+    statistic = onoff_r2(fixture.data, fixture.library, task_model=fixture.task_model)
     masks = pool_masks(statistic, "auto", hrf_indices=selection.hrf_indices)
     return selection, statistic, masks
 
@@ -447,7 +447,9 @@ def test_degenerate_mixture_raises_with_labels_and_a_hint(fixture, monkeypatch):
     import boldtailor.denoising as denoising
 
     monkeypatch.setattr(
-        denoising, "onoff_r2", lambda data, library, run_labels: np.full(26, 0.2)
+        denoising,
+        "onoff_r2",
+        lambda data, library, run_labels, task_model: np.full(26, 0.2),
     )
     with pytest.raises(ValueError, match="pool_r2_threshold") as error:
         run_selection(fixture, counts=(0,), run_labels=LABELS)

@@ -17,6 +17,7 @@ from boldtailor._hrf_design import (  # event_response_scales, hrf_model: public
 )
 from boldtailor._task_design import (  # expand_events, task_columns: public
     expand_events,
+    resolve_reference_duration,
     run_task_columns,
     task_columns,
 )
@@ -34,10 +35,23 @@ class CompiledDesign:
 def compile_designs(data: AnalysisData, model: ModelSpec) -> tuple[CompiledDesign, ...]:
     events = data.events
     confounds = data.confounds
+    reference = model_reference_duration(model, events)
     return tuple(
-        _compile_run(data.frame_times[run], events[run], confounds[run], model, run)
+        _compile_run(
+            data.frame_times[run], events[run], confounds[run], model, run, reference
+        )
         for run in range(data.n_runs)
     )
+
+
+def model_reference_duration(model: ModelSpec, events, hrf=None) -> float | None:
+    """Cross-run time-on-task reference for kernels the package scales.
+
+    Nilearn derivative and FIR bases are used unscaled, so need no reference.
+    """
+    if not callable(resolve_hrf(model.hrf_model if hrf is None else hrf)):
+        return None
+    return resolve_reference_duration(model, events)
 
 
 def compile_nuisance_designs(
@@ -56,16 +70,19 @@ def _compile_run(
     confounds: pd.DataFrame,
     model: ModelSpec,
     run: int,
+    reference_duration: float | None = None,
 ) -> CompiledDesign:
     selected = _select_confounds(confounds, model.confounds, run)
     modeled_events, excluded_count, cutoff = select_modeled_events(
         events, frame_times, model.min_onset, run
     )
     if model.task_model is None:
-        design = _make_design_matrix(frame_times, modeled_events, selected, model, run)
+        design = _make_design_matrix(
+            frame_times, modeled_events, selected, model, run, reference_duration
+        )
     else:
         design = _make_task_model_design(
-            frame_times, modeled_events, selected, model, run
+            frame_times, modeled_events, selected, model, run, reference_duration
         )
     validate_design_matrix(design, run)
     return CompiledDesign(
@@ -81,6 +98,7 @@ def _make_task_model_design(
     confounds: pd.DataFrame | None,
     model: ModelSpec,
     run: int,
+    reference_duration: float | None,
 ) -> pd.DataFrame:
     task = run_task_columns(
         events,
@@ -90,6 +108,7 @@ def _make_task_model_design(
         run=run,
         min_onset=model.min_onset,
         oversampling=model.oversampling,
+        reference_duration=reference_duration,
     )
     nuisance = _make_nuisance_matrix(frame_times, confounds, model, run)
     return pd.concat([task, nuisance], axis=1)
@@ -117,10 +136,13 @@ def _make_design_matrix(
     confounds: pd.DataFrame | None,
     model: ModelSpec,
     run: int,
+    reference_duration: float | None,
 ) -> pd.DataFrame:
     hrf = resolve_hrf(model.hrf_model)
     if hrf is not model.hrf_model:
-        task = kernel_task_columns(frame_times, events, hrf, model, run)
+        task = kernel_task_columns(
+            frame_times, events, hrf, model, run, reference_duration
+        )
         nuisance = _make_nuisance_matrix(frame_times, confounds, model, run)
         return pd.concat([task, nuisance], axis=1)
     try:
@@ -139,16 +161,24 @@ def _make_design_matrix(
         raise ValueError(f"run {run} design compilation failed: {error}") from error
 
 
-def kernel_task_columns(frame_times, events, kernel, model, run):
+def kernel_task_columns(
+    frame_times, events, kernel, model, run, reference_duration=None
+):
     """Nilearn condition columns for one peak-one kernel, in Nilearn's order.
 
-    Each event's amplitude is scaled so its response peaks at one. Task
+    Event amplitudes share the time-on-task reference scale, or with
+    ``reference_duration=None`` each event's response peaks at one. Task
     columns are built apart from nuisance columns: Nilearn appends the
     callable's name, which must neither rename contrasts nor hit a confound.
     """
     try:
         scaled = scale_event_amplitudes(
-            events, kernel, frame_times, model.oversampling, model.min_onset
+            events,
+            kernel,
+            frame_times,
+            model.oversampling,
+            model.min_onset,
+            reference_duration,
         )
         with redirect_stdout(io.StringIO()):  # Nilearn's modulation notice
             task = make_first_level_design_matrix(

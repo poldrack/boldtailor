@@ -1,5 +1,6 @@
 """Portable recovery summaries with failures and paired Monte Carlo comparisons."""
 
+from itertools import combinations
 import json
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from experiments.hrf_simulations.io import atomic_text, verify, write_json
+from experiments.hrf_simulations.selection_inputs import IDENTIFICATION_MODELS
 
 GROUPS = [
     "session",
@@ -16,41 +18,51 @@ GROUPS = [
     "noise",
     "snr",
     "model",
-    "estimator",
     "split",
 ]
 
 
+EXTRAS = (
+    "block",
+    "regressor_scaling",
+    "run_coefficient_sd",
+    "gamma",
+    "betas",
+    "match_rt_rms",
+    "generating_convention",
+    "snr_level",
+)
+CASE_KEYS = ["id", "convention", "split"]
+
+
+def _groups(table, model=True):
+    columns = GROUPS + [c for c in EXTRAS if c in table]
+    return columns if model else [c for c in columns if c != "model"]
+
+
+def _first(group, columns):
+    return {c: group[c].iloc[0] for c in columns if c in group}
+
+
 def summarize(table):
-    # Historical results lack the qualification; absence is unknown, not a
-    # claim that the optimizer resolved every candidate comparison.
-    table = table.assign(provisional=table.get("provisional", pd.NA))
-    groups = GROUPS + [
-        c
-        for c in (
-            "block",
-            "regressor_scaling",
-            "run_coefficient_sd",
-            "gamma",
-            "betas",
-            "match_rt_rms",
-            "generating_convention",
-            "snr_level",
-        )
-        if c in table
-    ]
+    groups = _groups(table)
+    # Shape biases are absent from tables written before they were recorded.
+    shapes = {
+        f"{name}_bias_mean": (f"{name}_bias", "mean")
+        for name in ("fwhm", "onset", "undershoot")
+        if f"{name}_bias" in table
+    }
     result = (
         table.groupby(groups, dropna=False)
         .agg(
+            **shapes,
             n=("failed", "size"),
             n_failed=("failed", "sum"),
-            n_qualified=("provisional", "count"),
-            n_provisional=("provisional", "sum"),
-            provisional_rate=("provisional", "mean"),
             failure_rate=("failed", "mean"),
             n_recovered=("curve_rmse", "count"),
             curve_rmse_mean=("curve_rmse", "mean"),
             curve_rmse_sd=("curve_rmse", "std"),
+            peak_bias_mean=("peak_bias_seconds", "mean"),
             peak_absolute_error_mean=("peak_absolute_error", "mean"),
         )
         .reset_index()
@@ -63,25 +75,132 @@ def summarize(table):
 
 
 def paired_differences(table):
-    index = ["id", "model", "convention", "split"]
-    keys = ["session", "truth", "mechanism", "noise", "snr", "repeat"]
-    wide = table.pivot(
-        index=index + keys, columns="estimator", values="curve_rmse"
-    ).reset_index()
-    if "ar1" in wide and "iid" in wide:
-        wide["ar1_minus_iid_rmse"] = wide.ar1 - wide.iid
-    if "cv" in wide:
-        for estimator in ("iid", "ar1", "ar1_oracle"):
-            if estimator in wide:
-                wide[f"{estimator}_minus_cv_rmse"] = wide[estimator] - wide.cv
-    return wide
+    """Each selection model's error minus the matched model's on the same data."""
+    keys = ["id", "convention", "split"]
+    matched = table.loc[
+        table.model == table.matched_model,
+        keys + ["curve_rmse", "peak_bias_seconds"],
+    ].rename(
+        columns=dict(curve_rmse="matched_rmse", peak_bias_seconds="matched_peak_bias")
+    )
+    paired = table.merge(matched, on=keys, how="left", validate="many_to_one")
+    paired["curve_rmse_minus_matched"] = paired.curve_rmse - paired.matched_rmse
+    paired["peak_bias_minus_matched"] = (
+        paired.peak_bias_seconds - paired.matched_peak_bias
+    )
+    return paired
+
+
+def paired_summary(paired):
+    """Mean and Monte Carlo error of each model's excess over the matched model."""
+    result = (
+        paired.groupby(_groups(paired), dropna=False)
+        .agg(
+            n=("curve_rmse_minus_matched", "size"),
+            n_paired=("curve_rmse_minus_matched", "count"),
+            curve_rmse_minus_matched_mean=("curve_rmse_minus_matched", "mean"),
+            curve_rmse_minus_matched_sd=("curve_rmse_minus_matched", "std"),
+            peak_bias_minus_matched_mean=("peak_bias_minus_matched", "mean"),
+        )
+        .reset_index()
+    )
+    result["curve_rmse_minus_matched_mcse"] = (
+        result.curve_rmse_minus_matched_sd / np.sqrt(result.n_paired)
+    )
+    return result
+
+
+def _ordered_models(models):
+    order = {m: i for i, m in enumerate(IDENTIFICATION_MODELS)}
+    return sorted(set(models), key=lambda m: order.get(m, len(order)))
+
+
+def model_agreement(table, curves):
+    """Whether each pair of selection models picked the same HRF on the same data.
+
+    Rows of ``curves`` align with ``table``. Pairs with a failed fit are NaN.
+    """
+    keys = _groups(table, model=False)
+    rows = []
+    for _, group in table.groupby(CASE_KEYS, sort=False):
+        by_model = {row.model: index for index, row in group.iterrows()}
+        for a, b in combinations(_ordered_models(by_model), 2):
+            i, j = by_model[a], by_model[b]
+            both = not (table.failed[i] or table.failed[j])
+            rows.append(
+                dict(
+                    **_first(group, CASE_KEYS + keys),
+                    model_a=a,
+                    model_b=b,
+                    same_candidate=(
+                        float(table.candidate_id[i] == table.candidate_id[j])
+                        if both
+                        else np.nan
+                    ),
+                    shape_rmse=(
+                        float(np.sqrt(np.mean((curves[i] - curves[j]) ** 2)))
+                        if both
+                        else np.nan
+                    ),
+                )
+            )
+    return pd.DataFrame(rows)
+
+
+def agreement_summary(agreement):
+    columns = ["n", "n_compared", "agreement_rate", "shape_rmse_mean"]
+    if agreement.empty:  # a single selection model has no pairs
+        return pd.DataFrame(columns=["model_a", "model_b", *columns])
+    keys = _groups(agreement, model=False) + ["model_a", "model_b"]
+    return (
+        agreement.groupby(keys, dropna=False)
+        .agg(
+            n=("same_candidate", "size"),
+            n_compared=("same_candidate", "count"),
+            agreement_rate=("same_candidate", "mean"),
+            shape_rmse_mean=("shape_rmse", "mean"),
+        )
+        .reset_index()
+    )
+
+
+def identified_models(table):
+    """The selection model with the best held-out CV R^2, per case and split.
+
+    Failed fits cannot win; a case with no successful fit identifies none.
+    """
+    keys = _groups(table, model=False)
+    rows = []
+    for _, group in table.groupby(CASE_KEYS, sort=False):
+        ok = group[~group.failed.astype(bool) & np.isfinite(group.cv_r2)]
+        winner = ok.model[ok.cv_r2.idxmax()] if len(ok) else "none"
+        rows.append(
+            dict(
+                **_first(group, CASE_KEYS + keys + ["matched_model"]),
+                identified_model=winner,
+                correct=winner == group.matched_model.iloc[0],
+            )
+        )
+    return pd.DataFrame(rows)
+
+
+def identification_summary(identified):
+    """Confusion counts and rates of generating mechanism by identified model."""
+    keys = _groups(identified, model=False) + ["matched_model"]
+    counts = (
+        identified.groupby(keys + ["identified_model"], dropna=False)
+        .size()
+        .rename("n")
+        .reset_index()
+    )
+    totals = counts.groupby(keys, dropna=False).n.transform("sum")
+    counts["rate"] = counts.n / totals
+    return counts
 
 
 def half_stability(table, curves):
     rows = []
-    for (model, estimator, convention), group in table.groupby(
-        ["model", "estimator", "convention"]
-    ):
+    for (model, convention), group in table.groupby(["model", "convention"]):
         halves = group[group.split.isin(["half1", "half2"])].sort_values("split")
         if len(halves) != 2:
             continue
@@ -91,7 +210,6 @@ def half_stability(table, curves):
             dict(
                 id=group.id.iloc[0],
                 model=model,
-                estimator=estimator,
                 convention=convention,
                 both_recovered=bool(valid),
                 half_shape_correlation=(
@@ -116,8 +234,7 @@ def _plot(table, path):
     for ax, mechanism in zip(axes[0], mechanisms, strict=True):
         data = full[full.mechanism == mechanism]
         if not data.empty:
-            summary = data.groupby(["model", "estimator"]).curve_rmse.mean().unstack()
-            summary.plot.bar(ax=ax)
+            data.groupby("model").curve_rmse.mean().plot.bar(ax=ax)
         ax.set_title(mechanism)
         ax.set_ylabel("HRF RMSE (successful fits)")
         ax.tick_params(axis="x", rotation=35)
@@ -239,7 +356,7 @@ def build_report(source, destination):
     if not paths:
         raise ValueError("no completed simulation cases")
     tables, provenance, noise, shapes, stability = [], [], [], [], []
-    crossed = []
+    crossed, agreement = [], []
     for folder in paths:
         record = verify(folder)
         table = pd.read_csv(folder / "scores.tsv", sep="\t")
@@ -253,13 +370,13 @@ def build_report(source, destination):
         with np.load(folder / "hrfs.npz") as data:
             truth = data["truth"]
             stability.extend(half_stability(table, data["curves"]))
+            agreement.append(model_agreement(table, data["curves"]))
             for index, row in table.iterrows():
                 if row["split"] == "full" and len(shapes) < 200:
                     shapes.append(
                         dict(
                             id=row["id"],
                             model=row["model"],
-                            estimator=row["estimator"],
                             convention=row["convention"],
                             truth=truth.tolist(),
                             estimated=data["curves"][index].tolist(),
@@ -271,10 +388,17 @@ def build_report(source, destination):
     atomic_text(
         destination / "summary.tsv", summarize(table).to_csv(sep="\t", index=False)
     )
-    atomic_text(
-        destination / "paired.tsv",
-        paired_differences(table).to_csv(sep="\t", index=False),
-    )
+    paired = paired_differences(table)
+    agreement = pd.concat(agreement, ignore_index=True)
+    identified = identified_models(table)
+    for name, frame in (
+        ("paired", paired),
+        ("paired_summary", paired_summary(paired)),
+        ("agreement_summary", agreement_summary(agreement)),
+        ("identification", identified),
+        ("identification_summary", identification_summary(identified)),
+    ):
+        atomic_text(destination / f"{name}.tsv", frame.to_csv(sep="\t", index=False))
     atomic_text(
         destination / "noise.tsv", pd.DataFrame(noise).to_csv(sep="\t", index=False)
     )
@@ -285,7 +409,6 @@ def build_report(source, destination):
             columns=[
                 "id",
                 "model",
-                "estimator",
                 "convention",
                 "both_recovered",
                 "half_shape_correlation",

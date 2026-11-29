@@ -105,7 +105,11 @@ def _session(settings):
         runs = inputs.load_session(settings, hrf_only=True)
         events = [r.events for r in runs]
         task_model = detect_task_model(
-            events, settings.modulators, labels=[r.label for r in runs]
+            events,
+            settings.modulators,
+            labels=[r.label for r in runs],
+            event_scaling=settings.event_scaling,
+            reference_duration=settings.reference_duration,
         )
         notes = task_model_notes(events, settings.modulators)
     return runs, task_model, notes

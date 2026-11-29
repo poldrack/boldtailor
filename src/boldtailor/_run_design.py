@@ -10,14 +10,22 @@ import pandas as pd
 
 from boldtailor._hrf_design import hrf_model
 from boldtailor._constants import MIN_ONSET, OVERSAMPLING
+from boldtailor._scalars import is_integer
 from boldtailor._single_trial_design import compile_trial_run
 from boldtailor._design_inputs import (
     nuisance_matrix,
     validate_events,
     validate_onsets,
 )
-from boldtailor._task_design import expand_events, task_columns
+from boldtailor._task_design import (
+    expand_events,
+    resolve_reference_duration,
+    task_columns,
+)
 from boldtailor.model import TaskModel
+
+# Per-trial designs need no condition columns, so no time-on-task reference.
+TRIAL_DESIGN_MODEL = TaskModel(event_scaling="peak")
 
 _Block = namedtuple("_Block", ["x", "qp", "a", "raw"])
 
@@ -65,7 +73,16 @@ def check_task_rank(xr, x, dof):
 class RunDesign:
     """Cached timing, modulator amplitudes, and confounds: never retains BOLD."""
 
-    def __init__(self, expanded, times, nuisance, library, task_model, fingerprint):
+    def __init__(
+        self,
+        expanded,
+        times,
+        nuisance,
+        library,
+        task_model,
+        fingerprint,
+        reference_duration=None,
+    ):
         self.expanded = expanded
         task_rows = expanded.trial_type == "task"
         self.events = expanded.loc[task_rows, ["onset", "duration"]].reset_index(
@@ -73,6 +90,8 @@ class RunDesign:
         )
         self.times, self.nuisance, self.library = times, nuisance, library
         self.task_model, self.fingerprint = task_model, fingerprint
+        # Resolved across all runs of the call; None means per-event peaks.
+        self.reference_duration = reference_duration
         self.q = _sealed(column_basis(nuisance))
         self.k = len(task_model.regressor_names)
         self._eligibility = {}
@@ -86,6 +105,7 @@ class RunDesign:
             hrf_model(self.library.candidates[candidate_id]),
             min_onset=MIN_ONSET,
             oversampling=OVERSAMPLING,
+            reference_duration=self.reference_duration,
         )
 
     def _build(self, candidate_id):
@@ -140,8 +160,10 @@ class RunDesign:
         return values
 
 
-@lru_cache(maxsize=32)
-def _cached_design(
+DEFAULT_DESIGN_CACHE_SIZE = 32
+
+
+def _build_design(
     expanded_bytes,
     names_bytes,
     times_bytes,
@@ -149,6 +171,7 @@ def _cached_design(
     n_columns,
     library,
     task_model,
+    reference_duration,
 ):
     values = np.frombuffer(expanded_bytes, dtype="<f8").reshape(-1, 3)
     expanded = pd.DataFrame(values, columns=["onset", "duration", "modulation"])
@@ -163,8 +186,31 @@ def _cached_design(
         + str(n_columns).encode()
         + library.fingerprint.encode()
         + task_model.fingerprint.encode()
+        + repr(reference_duration).encode()
     ).hexdigest()
-    return RunDesign(expanded, times, nuisance, library, task_model, digest)
+    return RunDesign(
+        expanded, times, nuisance, library, task_model, digest, reference_duration
+    )
+
+
+_cached_design = lru_cache(maxsize=DEFAULT_DESIGN_CACHE_SIZE)(_build_design)
+
+
+def set_design_cache_size(maxsize):
+    """Hold up to ``maxsize`` signal-independent run designs per process.
+
+    Each design keeps every candidate's projected task columns (a few MB for a
+    500-candidate library and a few hundred frames). Resizing empties the cache.
+    """
+    global _cached_design
+    if not is_integer(maxsize) or maxsize < 1:
+        raise ValueError("design cache size must be a positive integer")
+    _cached_design = lru_cache(maxsize=int(maxsize))(_build_design)
+
+
+def design_cache_size():
+    """The current maximum number of cached run designs."""
+    return _cached_design.cache_info().maxsize
 
 
 def _run_inputs(events, times, confounds, task_model, r):
@@ -186,8 +232,12 @@ def _labeled_inputs(events, times, confounds, task_model, label):
 
 
 def prepare_runs(data, library, task_model=TaskModel(), labels=None):
-    """Cached run designs; with ``labels``, design errors name runs by label."""
-    runs = []
+    """Cached run designs; with ``labels``, design errors name runs by label.
+
+    Every run is validated first; the time-on-task reference duration is then
+    resolved once across all runs.
+    """
+    inputs = []
     for r, (events, times, confounds) in enumerate(
         zip(data.events, data.frame_times, data.confounds, strict=True)
     ):
@@ -198,13 +248,21 @@ def prepare_runs(data, library, task_model=TaskModel(), labels=None):
             expanded, nuisance = _labeled_inputs(
                 events, times, confounds, task_model, labels[r]
             )
-        payloads = (
-            np.asarray(
-                expanded[["onset", "duration", "modulation"]], dtype="<f8"
-            ).tobytes(),
-            json.dumps(list(expanded.trial_type)).encode(),
-            np.asarray(times, dtype="<f8").tobytes(),
-            np.asarray(nuisance, dtype="<f8").tobytes(),
-        )
-        runs.append(_cached_design(*payloads, nuisance.shape[1], library, task_model))
-    return tuple(runs)
+        inputs.append((expanded, times, nuisance))
+    reference = resolve_reference_duration(task_model, data.events)
+    return tuple(
+        _design(expanded, times, nuisance, library, task_model, reference)
+        for expanded, times, nuisance in inputs
+    )
+
+
+def _design(expanded, times, nuisance, library, task_model, reference):
+    payloads = (
+        np.asarray(
+            expanded[["onset", "duration", "modulation"]], dtype="<f8"
+        ).tobytes(),
+        json.dumps(list(expanded.trial_type)).encode(),
+        np.asarray(times, dtype="<f8").tobytes(),
+        np.asarray(nuisance, dtype="<f8").tobytes(),
+    )
+    return _cached_design(*payloads, nuisance.shape[1], library, task_model, reference)
