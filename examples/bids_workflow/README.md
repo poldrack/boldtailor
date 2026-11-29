@@ -256,7 +256,10 @@ execution tests (`--run-notebooks`) exercise the notebooks on synthetic CIFTI da
 The workflow notebook shows left/right lateral and medial views of full-model
 BOLD R² for conventional GLMs and task ΔR² (full minus confound-only R²) for
 beta-series models, plus signed beta–RT
-correlations across all runs. Both R²
+correlations across all runs. A further figure shows optimized minus canonical
+task ΔR² for the GLM pair and each fitted beta-series estimator on one shared
+symmetric red–blue scale, so the spatial pattern of the HRF-optimization gain
+is visible for every estimator. Both R²
 components pool errors across runs using the same within-run total variance.
 Task ΔR² measures the additional variance explained by trial regressors beyond
 confounds; it is an in-sample measure, distinct from the held-out
@@ -279,8 +282,9 @@ progression to emphasize smaller values; colorbar
 ticks remain in original ΔR² units. RT uses a
 shared symmetric range across the displayed models. No significance threshold
 is applied. The workflow writes `desc-GLMR2Surface_plot.png`,
-`desc-BetaR2Surface_plot.png`, `desc-BetaActivationSurface_plot.png`, and
-`desc-RTSurface_plot.png` beside the CIFTI outputs.
+`desc-DeltaR2DifferenceSurface_plot.png`, `desc-BetaR2Surface_plot.png`,
+`desc-BetaActivationSurface_plot.png`, and `desc-RTSurface_plot.png` beside the
+CIFTI outputs.
 
 ### Descriptive beta-series activation maps
 

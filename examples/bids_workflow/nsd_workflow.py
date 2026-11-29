@@ -605,6 +605,8 @@ display(summaries.rt_summary(activation, beta_models))
 # Surface rendering is optional and changes no estimates. Meshes must use the same fsLR
 # ordering as the CIFTI brain-model axis. Missing/ambiguous automatically discovered meshes
 # are recorded as a note; an invalid explicitly supplied path remains an error.
+# The ΔR² difference figure shows optimized minus canonical task ΔR² for the GLM pair
+# and each fitted beta-series estimator on one shared signed scale.
 
 # %%
 meshes = None
@@ -623,6 +625,16 @@ if settings.surface_maps:
 if meshes is not None:
     surface_panels = (
         ("GLMR2Surface", {name: fit.r2[0] for name, fit in glms.items()}, "r2"),
+        (
+            "DeltaR2DifferenceSurface",
+            surfaces.delta_r2_differences(
+                {
+                    **{name: fit.r2[2] for name, fit in glms.items()},
+                    **{name: model.fit.r2[2] for name, model in beta_models.items()},
+                }
+            ),
+            "delta_r2_difference",
+        ),
         (
             "BetaR2Surface",
             {name: model.fit.r2[2] for name, model in beta_models.items()},
