@@ -63,9 +63,45 @@ def _load_meshes(paths, brain):
     return meshes
 
 
+STATISTICS = ("r2", "delta_r2", "delta_r2_difference", "rt", "t", "peak_time")
+ESTIMATOR_LABELS = {
+    "GLM": "GLM",
+    "TrialOLS": "trial OLS",
+    "TrialRidge": "trial ridge",
+    "TrialRidgeCV": "trial alpha CV",
+    "TrialFractionalCV": "trial fractional CV",
+}
+
+
+def delta_r2_differences(delta_r2):
+    """Pair ``Canonical<suffix>`` with ``Optimized<suffix>`` ΔR² maps by estimator.
+
+    Returns ``{suffix: optimized - canonical}`` in canonical first-seen order, NaN
+    wherever either side is non-finite. Suffixes present on one side only are
+    omitted; the inputs are not modified.
+    """
+    differences = {}
+    for name, canonical in delta_r2.items():
+        if not name.startswith("Canonical"):
+            continue
+        suffix = name[len("Canonical") :]
+        optimized = delta_r2.get("Optimized" + suffix)
+        if optimized is None:
+            continue
+        canonical, optimized = np.asarray(canonical), np.asarray(optimized)
+        finite = np.isfinite(canonical) & np.isfinite(optimized)
+        differences[suffix] = np.where(finite, optimized - canonical, np.nan)
+    return differences
+
+
+def _symmetric_limit(finite):
+    limit = float(np.max(np.abs(finite))) if len(finite) else 1.0
+    return limit or 1.0
+
+
 def _color_scale(projected, statistic):
-    if statistic not in ("r2", "delta_r2", "rt", "t", "peak_time"):
-        raise ValueError("statistic must be r2, delta_r2, rt, t, or peak_time")
+    if statistic not in STATISTICS:
+        raise ValueError("statistic must be one of " + ", ".join(STATISTICS))
     arrays = [
         a[np.isfinite(a)] for mapping in projected.values() for a in mapping.values()
     ]
@@ -80,10 +116,12 @@ def _color_scale(projected, statistic):
     if statistic == "t":
         return (-10.0, 10.0), "RdBu_r", "Beta-series t versus zero (independent trials)"
     if statistic == "rt":
-        limit = float(np.max(np.abs(finite))) if len(finite) else 1.0
-        limit = limit or 1.0
         label = "Within-run-centered beta–RT Pearson r"
+        limit = _symmetric_limit(finite)
         return (-limit, limit), "RdBu_r", label
+    if statistic == "delta_r2_difference":
+        limit = _symmetric_limit(finite)
+        return (-limit, limit), "RdBu_r", "Optimized − canonical task ΔR²"
     lower = min(0.0, float(np.min(finite))) if len(finite) else 0.0
     label = (
         "Pooled BOLD ΔR² (full − confound-only)"
@@ -102,15 +140,8 @@ def _label(name):
     for prefix in ("Canonical", "Optimized"):
         if name.startswith(prefix):
             suffix = name[len(prefix) :]
-            suffix = {
-                "GLM": "GLM",
-                "TrialOLS": "trial OLS",
-                "TrialRidge": "trial ridge",
-                "TrialRidgeCV": "trial alpha CV",
-                "TrialFractionalCV": "trial fractional CV",
-            }.get(suffix, suffix)
-            return prefix + "\n" + suffix
-    return name
+            return prefix + "\n" + ESTIMATOR_LABELS.get(suffix, suffix)
+    return ESTIMATOR_LABELS.get(name, name)
 
 
 def _draw_surface_panel(axis, mesh, values, hemi, view, limits, cmap):
@@ -140,6 +171,8 @@ def surface_figure(maps, brain, meshes, *, statistic, title=None):
     R² and ΔR² span 0–1 (extended below zero when needed). ΔR² uses a square-root
     heat-color progression to emphasize small values, with ticks in original units.
     RT uses a symmetric range covering all finite cortical values; t uses ±10.
+    ``delta_r2_difference`` (optimized − canonical ΔR², see
+    :func:`delta_r2_differences`) uses the same symmetric red–blue rule as RT.
     Peak time uses a sequential scale spanning finite cortical values in seconds.
     Volumetric structures
     never affect the plots or color limits. Input maps and meshes are unchanged.
