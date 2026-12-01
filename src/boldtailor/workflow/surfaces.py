@@ -39,7 +39,7 @@ def find_surface_meshes(fmriprep_dir, subject, *, paths=None):
     result = {}
     for hemi, code in (("left", "L"), ("right", "R")):
         matches = sorted(
-            folder.rglob(f"*_hemi-{code}_space-fsLR_den-32k_midthickness.surf.gii")
+            folder.rglob(f"*_hemi-{code}_space-fsLR_den-32k*_midthickness.surf.gii")
         )
         if len(matches) > 1:
             raise ValueError(
