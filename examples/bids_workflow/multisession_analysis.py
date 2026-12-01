@@ -4,6 +4,8 @@ import numpy as np
 
 from boldtailor.reliability import compare_hrfs
 
+MODELS = ("Canonical", "Optimized")
+
 
 def paired_summary(canonical, optimized):
     """Match finite observations before averaging; require two paired sessions.
@@ -47,25 +49,54 @@ def paired_summary(canonical, optimized):
     )
 
 
-def analyze_sessions(loaded):
+def task_response_mask(records, threshold):
+    """Session-by-grayordinate mask of estimates with a minimal task response.
+
+    A session passes where its optimized-HRF GLM task delta R2 (full minus
+    confound-only R2) exceeds ``threshold``; ``None`` keeps every finite map value.
+    """
+    r2 = np.stack([r["task_delta_r2"] for r in records])
+    finite = np.isfinite(r2)
+    if threshold is None:
+        return finite
+    return finite & (np.where(finite, r2, -np.inf) > threshold)
+
+
+def _masked(values, mask):
+    """Set failing sessions to NaN; axis zero indexes sessions, the last grayordinates."""
+    values = np.asarray(values, dtype=float)
+    return np.where(mask[:, *([None] * (values.ndim - 2)), :], values, np.nan)
+
+
+def analyze_sessions(loaded, *, min_task_delta_r2=None):
+    """Summarize HRFs, beta changes, and GLM effects across sessions.
+
+    With ``min_task_delta_r2``, each session's estimate at a grayordinate counts
+    only where that session's optimized-HRF GLM task delta R2 exceeds it, so HRF
+    shapes fitted to noise do not enter the summaries. Selection uses the
+    optimized model's in-sample fit, which favors optimized over canonical in
+    paired comparisons of the retained estimates.
+    """
     records = loaded["records"]
-    ids = np.stack([r["hrf_indices"] for r in records])
+    mask = task_response_mask(records, min_task_delta_r2)
+    ids = _masked(np.stack([r["hrf_indices"] for r in records]), mask)
     hrf = compare_hrfs(loaded["library"], ids, loaded["sessions"])
-    beta = {
-        e: paired_summary(
-            np.stack([r["beta"][e]["Canonical"] for r in records]),
-            np.stack([r["beta"][e]["Optimized"] for r in records]),
+
+    def paired(get):
+        return paired_summary(
+            *(_masked(np.stack([get(r, p) for r in records]), mask) for p in MODELS)
         )
-        for e in loaded["estimators"]
+
+    beta = {
+        e: paired(lambda r, p, e=e: r["beta"][e][p]) for e in loaded["estimators"]
     }
-    glm = paired_summary(
-        np.stack([r["glm"]["Canonical"] for r in records]),
-        np.stack([r["glm"]["Optimized"] for r in records]),
-    )
     return dict(
         hrf=hrf,
         beta=beta,
         metrics=loaded["metrics"],
-        glm=glm,
+        glm=paired(lambda r, p: r["glm"][p]),
         glm_metrics=loaded["glm_metrics"],
+        task_response=dict(
+            min_task_delta_r2=min_task_delta_r2, passing_sessions=mask.sum(axis=0)
+        ),
     )

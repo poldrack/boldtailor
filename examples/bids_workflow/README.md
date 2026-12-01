@@ -424,6 +424,15 @@ maps include the number of contributing sessions, SD of changes, and fraction
 with positive changes. A configurable grayordinate view shows its full HRFs and
 canonical/optimized metric trajectories across sessions.
 
+`min_task_delta_r2` (default 0.025) limits all cross-session summaries to
+estimates with a minimal task response: at each grayordinate, a session's HRF,
+beta, and GLM estimates count only where its optimized-HRF GLM task ΔR² (full
+minus confound-only R², from `desc-OptimizedGLM_stat-rsquared`) exceeds the
+threshold. `None` keeps every session. Session counts in the outputs reflect
+this filter, and `desc-multisessionResponse_stat-sessions.dscalar.nii` stores the
+number of passing sessions. Selection on the optimized model's own fit favors
+optimized over canonical in paired comparisons.
+
 Section 3's cortical HRF map shows the mean **between-session correlation minus
 matched canonical baseline**, with a zero-centered diverging scale. Each pair's
 baseline averages its two session-to-canonical correlations. Positive values

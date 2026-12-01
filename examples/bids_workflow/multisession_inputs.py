@@ -53,7 +53,7 @@ def summary_paths(output, subject, session, estimators):
     descriptors = {
         "HRFAll": ("selection",),
         "CanonicalGLM": ("effects",),
-        "OptimizedGLM": ("effects",),
+        "OptimizedGLM": ("effects", "rsquared"),
     }
     descriptors.update(
         {
@@ -132,6 +132,9 @@ def load_one_session(output, subject, session, estimators):
         hrf_indices=ids,
         sources=list(paths.values()),
         glm_metrics=metrics,
+        task_delta_r2=read_scalar(
+            paths["OptimizedGLM", "rsquared"], brain, R2_NAMES
+        )[R2_NAMES.index("task_delta_r2")],
         glm={
             prefix: _glm_effects(
                 paths[prefix + "GLM", "effects"], brain, regressors, metrics

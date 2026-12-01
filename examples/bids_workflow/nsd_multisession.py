@@ -57,6 +57,13 @@
 # so give this analysis its own `output_root` when such results already exist.
 # Default comparisons are OLS and fractional CV; use `estimators=["OLS"]` for OLS only.
 #
+# `min_task_delta_r2` restricts every cross-session summary to estimates with a
+# minimal task response. At each grayordinate, a session counts only where its
+# **optimized-HRF GLM task ΔR²** (full minus confound-only R²) exceeds the threshold
+# (default 0.025); elsewhere the selected HRF is fitted to noise. Set `None` to keep
+# every session. Because the optimized model's own fit selects the estimates,
+# optimized-minus-canonical changes below are favorable to the optimized model.
+#
 
 # %%
 from pathlib import Path
@@ -106,6 +113,7 @@ config = dict(
     analysis_config={},
     surface_maps=True,
     surface_meshes=None,
+    min_task_delta_r2=0.025,
     grayordinate=None,
     save_results=True,
 )
@@ -152,7 +160,7 @@ display(status)
 loaded = load_sessions(
     output, config["subject"], config["sessions"], estimators=config["estimators"]
 )
-result = analyze_sessions(loaded)
+result = analyze_sessions(loaded, min_task_delta_r2=config["min_task_delta_r2"])
 brain = loaded["brain"]
 prep = nsd_settings(fit_config, session=config["sessions"][0]).fmriprep_dir
 meshes = (
@@ -161,6 +169,12 @@ meshes = (
     else None
 )
 print(f"{len(loaded['sessions'])} sessions; {len(brain):,} grayordinates")
+passing = result["task_response"]["passing_sessions"]
+print(
+    f"Task delta R2 > {config['min_task_delta_r2']}: "
+    f"{(passing >= 1).mean():.1%} of grayordinates in at least one session, "
+    f"{(passing >= 2).mean():.1%} in at least two"
+)
 
 
 # %% [markdown]
