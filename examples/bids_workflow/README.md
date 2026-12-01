@@ -421,7 +421,9 @@ canonical differences** in mean trial beta, descriptive task t, task-added ΔR²
 signed within-run beta–RT r, and absolute beta–RT r. Aggregate means give each
 session equal weight and require two matched finite session values. Exported
 maps include the number of contributing sessions, SD of changes, and fraction
-with positive changes. A configurable grayordinate view shows its full HRFs and
+with positive changes. A configurable grayordinate view (by default, the cortical
+location passing the task-response filter in the most sessions with the highest
+median task ΔR²) shows its full HRFs and
 canonical/optimized metric trajectories across sessions.
 
 `min_task_delta_r2` (default 0.025) limits all cross-session summaries to

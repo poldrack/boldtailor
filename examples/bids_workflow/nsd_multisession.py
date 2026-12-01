@@ -342,8 +342,11 @@ if meshes is not None:
 # ## 5. Inspect a grayordinate
 #
 # Set `grayordinate` in the configuration to a **zero-based CIFTI column index**.
-# If omitted, choose the first cortical grayordinate with at least two HRF selections
-# (falling back to any valid grayordinate). This choice does not rank optimization gains.
+# If omitted, choose the cortical grayordinate with the **strongest consistent task
+# response**: it passes the `min_task_delta_r2` filter in the most sessions, with ties
+# broken by the highest median optimized-HRF GLM task ΔR² across sessions (falling back
+# to any valid grayordinate). This favors a well-fitted location, so its optimized and
+# canonical trajectories are not typical of the cortex.
 # Change `config["grayordinate"]` and re-run this section to inspect another location.
 #
 
@@ -352,8 +355,11 @@ vertex = choose_grayordinate(loaded, result, config["grayordinate"])
 if vertex is None:
     print("No grayordinate has HRF estimates in two sessions.")
 else:
+    r2 = [r["task_delta_r2"][vertex] for r in loaded["records"]]
     print(
-        f"Grayordinate {vertex}: {brain.name[vertex]}, surface vertex {brain.vertex[vertex]}"
+        f"Grayordinate {vertex}: {brain.name[vertex]}, surface vertex {brain.vertex[vertex]}; "
+        f"passing sessions {result['task_response']['passing_sessions'][vertex]}, "
+        f"median task delta R2 {np.nanmedian(r2):.3f}"
     )
     figures["GrayordinateHRFs"] = grayordinate_hrf_figure(loaded, result, vertex)
     display(figures["GrayordinateHRFs"])
