@@ -79,6 +79,66 @@ def test_mean_peak_time_averages_session_peaks_and_exports_counts(saved_sessions
     assert metadata["hrf_peak_time"]["minimum_sessions"] == 1
 
 
+def test_loader_reads_each_sessions_optimized_glm_task_delta_r2(saved_sessions):
+    """Verify each session record carries its optimized-HRF GLM task delta R2 map."""
+    root, sessions, _, _ = saved_sessions
+    loaded = api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
+    np.testing.assert_allclose(
+        loaded["records"][0]["task_delta_r2"], [0.01, 0.1, np.nan]
+    )
+    np.testing.assert_allclose(loaded["records"][1]["task_delta_r2"], [0.1, 0.1, np.nan])
+
+
+def test_task_response_filter_drops_sessions_below_threshold(saved_sessions):
+    """Verify session estimates with optimized GLM task delta R2 below the threshold
+    are excluded from HRF, beta, and GLM summaries, and passing counts are kept."""
+    root, sessions, library, _ = saved_sessions
+    loaded = api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
+    result = api("analysis").analyze_sessions(loaded, min_task_delta_r2=0.025)
+    expected = np.corrcoef(library.curves[1], library.curves[0])[0, 1]
+    np.testing.assert_allclose(
+        result["hrf"]["pairwise"][:, 0], [np.nan, np.nan, expected]
+    )
+    np.testing.assert_allclose(result["hrf"]["pairwise"][:, 1], 1)
+    np.testing.assert_allclose(result["hrf"]["peak_time_mean"][0], (2.5 + 5.1) / 2)
+    np.testing.assert_array_equal(
+        result["beta"]["OLS"]["valid_sessions"][:, 0], 2
+    )
+    np.testing.assert_array_equal(result["beta"]["OLS"]["valid_sessions"][:, 1], 3)
+    np.testing.assert_array_equal(result["glm"]["valid_sessions"][:, 0], 2)
+    response = result["task_response"]
+    assert response["min_task_delta_r2"] == 0.025
+    np.testing.assert_array_equal(response["passing_sessions"], [2, 3, 0])
+
+
+def test_task_response_filter_is_off_without_a_threshold(saved_sessions):
+    """Verify no threshold keeps every session estimate, including weak responses."""
+    root, sessions, _, _ = saved_sessions
+    loaded = api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
+    result = api("analysis").analyze_sessions(loaded)
+    assert np.isfinite(result["hrf"]["pairwise"][:, 0]).all()
+    assert result["task_response"]["min_task_delta_r2"] is None
+    np.testing.assert_array_equal(
+        result["task_response"]["passing_sessions"], [3, 3, 0]
+    )
+
+
+def test_saved_metadata_records_the_task_response_filter(saved_sessions):
+    """Verify aggregate metadata records the threshold and the map it was applied to."""
+    root, sessions, _, brain = saved_sessions
+    loaded = api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
+    result = api("analysis").analyze_sessions(loaded, min_task_delta_r2=0.025)
+    paths = api("outputs").save_multisession(root, loaded, result)
+    metadata = json.loads(
+        next(p for p in paths if p.name.endswith("_metadata.json")).read_text()
+    )
+    assert metadata["task_response_filter"]["min_task_delta_r2"] == 0.025
+    assert "OptimizedGLM" in metadata["task_response_filter"]["source"]
+    image = nib.load(next(p for p in paths if "Response_stat-sessions" in p.name))
+    assert image.header.get_axis(1) == brain
+    np.testing.assert_array_equal(image.get_fdata()[0], [2, 3, 0])
+
+
 def test_glm_effect_means_match_sessions_and_export_units(saved_sessions):
     """Verify GLM effect means match sessions and export units."""
     root, sessions, _, brain = saved_sessions
