@@ -101,6 +101,11 @@ from examples.bids_workflow.multisession_plots import (
     peak_time_surface,
 )
 from examples.bids_workflow.session_hrf_plots import agreement_figure
+from examples.bids_workflow.cortical_labels import (
+    PREFRONTAL,
+    fslr_aparc_labels,
+    white_meshes,
+)
 from boldtailor.workflow.surfaces import find_surface_meshes
 
 config = dict(
@@ -114,6 +119,8 @@ config = dict(
     surface_maps=True,
     surface_meshes=None,
     min_task_delta_r2=0.025,
+    freesurfer_root=None,
+    prefrontal_grayordinate=None,
     grayordinate=None,
     save_results=True,
 )
@@ -339,33 +346,81 @@ if meshes is not None:
 
 
 # %% [markdown]
-# ## 5. Inspect a grayordinate
+# ## 5. Inspect grayordinates
 #
-# Set `grayordinate` in the configuration to a **zero-based CIFTI column index**.
+# Two locations are shown: the strongest task response anywhere in cortex, and the
+# strongest within **prefrontal cortex**. Prefrontal grayordinates come from the
+# subject's FreeSurfer `aparc` labels (superior, rostral and caudal middle frontal,
+# pars opercularis/triangularis/orbitalis, lateral and medial orbitofrontal, frontal
+# pole). Each fsLR vertex takes the label of the nearest native white-surface vertex,
+# because fMRIPrep's fsLR surfaces are resampled from those native surfaces.
+# `freesurfer_root` defaults to the only `derivatives/freesurfer*` folder under
+# `bids_root`; without it or the fsLR surfaces, the prefrontal view is skipped.
+#
+# Set `grayordinate` or `prefrontal_grayordinate` to a **zero-based CIFTI column index**.
 # If omitted, choose the cortical grayordinate with the **strongest consistent task
 # response**: it passes the `min_task_delta_r2` filter in the most sessions, with ties
 # broken by the highest median optimized-HRF GLM task ΔR² across sessions (falling back
 # to any valid grayordinate). This favors a well-fitted location, so its optimized and
 # canonical trajectories are not typical of the cortex.
-# Change `config["grayordinate"]` and re-run this section to inspect another location.
+# Change these settings and re-run this section to inspect other locations.
 #
 
 # %%
+def freesurfer_subject_dir():
+    root = config["freesurfer_root"]
+    if root is None:
+        found = sorted(Path(config["bids_root"], "derivatives").glob("freesurfer*"))
+        root = found[0] if len(found) == 1 else None
+    folder = None if root is None else Path(root) / config["subject"]
+    return folder if folder is not None and folder.is_dir() else None
+
+
+def show_grayordinate(name, vertex, label=""):
+    r2 = [r["task_delta_r2"][vertex] for r in loaded["records"]]
+    print(
+        f"Grayordinate {vertex}: {brain.name[vertex]}, surface vertex {brain.vertex[vertex]}"
+        f"{', ' + label if label else ''}; "
+        f"passing sessions {result['task_response']['passing_sessions'][vertex]}, "
+        f"median task delta R2 {np.nanmedian(r2):.3f}"
+    )
+    figures[f"{name}HRFs"] = grayordinate_hrf_figure(loaded, result, vertex)
+    display(figures[f"{name}HRFs"])
+    figures[f"{name}Betas"], detail = grayordinate_beta_figure(loaded, vertex)
+    display(figures[f"{name}Betas"])
+    display(detail)
+
+
+subject_dir = freesurfer_subject_dir()
+labels = (
+    fslr_aparc_labels(subject_dir, white_meshes(meshes), brain)
+    if subject_dir is not None and meshes is not None
+    else None
+)
 vertex = choose_grayordinate(loaded, result, config["grayordinate"])
 if vertex is None:
     print("No grayordinate has HRF estimates in two sessions.")
 else:
-    r2 = [r["task_delta_r2"][vertex] for r in loaded["records"]]
-    print(
-        f"Grayordinate {vertex}: {brain.name[vertex]}, surface vertex {brain.vertex[vertex]}; "
-        f"passing sessions {result['task_response']['passing_sessions'][vertex]}, "
-        f"median task delta R2 {np.nanmedian(r2):.3f}"
+    show_grayordinate("Grayordinate", vertex, "" if labels is None else labels[vertex])
+
+# %% [markdown]
+# ### 5a. Strongest prefrontal grayordinate
+
+# %%
+if labels is None and config["prefrontal_grayordinate"] is None:
+    print("FreeSurfer labels or fsLR surfaces unavailable; prefrontal view skipped.")
+else:
+    pfc = choose_grayordinate(
+        loaded,
+        result,
+        config["prefrontal_grayordinate"],
+        labels=labels,
+        regions=PREFRONTAL,
     )
-    figures["GrayordinateHRFs"] = grayordinate_hrf_figure(loaded, result, vertex)
-    display(figures["GrayordinateHRFs"])
-    figures["GrayordinateBetas"], detail = grayordinate_beta_figure(loaded, vertex)
-    display(figures["GrayordinateBetas"])
-    display(detail)
+    if pfc is None:
+        print("No prefrontal grayordinate passes the task-response filter.")
+    else:
+        show_grayordinate("Prefrontal", pfc, "" if labels is None else labels[pfc])
 
 
 # %% [markdown]

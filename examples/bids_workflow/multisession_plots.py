@@ -96,11 +96,12 @@ def glm_effect_figures(result, brain, meshes):
     return figures
 
 
-def choose_grayordinate(loaded, result, requested=None):
+def choose_grayordinate(loaded, result, requested=None, *, labels=None, regions=None):
     """Requested index, or the cortical grayordinate with the strongest task response.
 
     The default passes the task-response filter in the most sessions, then has the
-    highest median optimized-HRF GLM task delta R2 across sessions.
+    highest median optimized-HRF GLM task delta R2 across sessions. With ``regions``,
+    only grayordinates whose entry in ``labels`` names one of them are considered.
     """
     if requested is not None:
         if (
@@ -116,6 +117,8 @@ def choose_grayordinate(loaded, result, requested=None):
     finite = np.isfinite(r2).any(axis=0)
     median[finite] = np.nanmedian(r2[:, finite], axis=0)
     available = (result["hrf"]["summary"][3] >= 2) & (passing > 0)
+    if regions is not None:
+        available &= np.isin(np.asarray(labels, dtype=object), list(regions))
     cortex = loaded["brain"].vertex >= 0
     candidates = np.flatnonzero(available & cortex)
     if not len(candidates):

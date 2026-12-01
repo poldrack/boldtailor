@@ -423,7 +423,8 @@ session equal weight and require two matched finite session values. Exported
 maps include the number of contributing sessions, SD of changes, and fraction
 with positive changes. A configurable grayordinate view (by default, the cortical
 location passing the task-response filter in the most sessions with the highest
-median task ΔR²) shows its full HRFs and
+median task ΔR², plus the strongest such location in prefrontal cortex from the
+subject's FreeSurfer `aparc` labels) shows its full HRFs and
 canonical/optimized metric trajectories across sessions.
 
 `min_task_delta_r2` (default 0.025) limits all cross-session summaries to
