@@ -391,3 +391,20 @@ def test_glm_figures_name_the_rt_regressor_that_was_fitted(
     np.testing.assert_array_equal(
         maps["CanonicalGLM"], result["glm"]["canonical_mean"][row]
     )
+
+
+def test_default_grayordinate_has_the_strongest_consistent_task_response(
+    saved_sessions,
+):
+    """Verify the default single-grayordinate view picks a location passing the task
+    filter in the most sessions, then the highest median task delta R2."""
+    root, sessions, _, _ = saved_sessions
+    loaded = api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
+    plots = api("plots")
+    filtered = api("analysis").analyze_sessions(loaded, min_task_delta_r2=0.025)
+    assert plots.choose_grayordinate(loaded, filtered) == 1
+    for record in loaded["records"]:
+        record["task_delta_r2"] = np.array([0.3, 0.1, np.nan])
+    unfiltered = api("analysis").analyze_sessions(loaded)
+    assert plots.choose_grayordinate(loaded, unfiltered) == 0
+    assert plots.choose_grayordinate(loaded, unfiltered, requested=1) == 1
