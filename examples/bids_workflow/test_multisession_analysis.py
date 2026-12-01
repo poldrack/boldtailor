@@ -408,3 +408,19 @@ def test_default_grayordinate_has_the_strongest_consistent_task_response(
     unfiltered = api("analysis").analyze_sessions(loaded)
     assert plots.choose_grayordinate(loaded, unfiltered) == 0
     assert plots.choose_grayordinate(loaded, unfiltered, requested=1) == 1
+
+
+def test_grayordinate_choice_can_be_limited_to_labelled_regions(saved_sessions):
+    """Verify a region restriction picks the strongest response within those labels,
+    and returns None when no labelled grayordinate is available."""
+    root, sessions, _, _ = saved_sessions
+    loaded = api("inputs").load_sessions(root, "sub-07", sessions, estimators=["OLS"])
+    plots = api("plots")
+    for record in loaded["records"]:
+        record["task_delta_r2"] = np.array([0.3, 0.1, np.nan])
+    result = api("analysis").analyze_sessions(loaded)
+    labels = np.array(["lateraloccipital", "rostralmiddlefrontal", "superiorfrontal"])
+    regions = ("rostralmiddlefrontal", "superiorfrontal")
+    choose = plots.choose_grayordinate
+    assert choose(loaded, result, labels=labels, regions=regions) == 1
+    assert choose(loaded, result, labels=labels, regions=("frontalpole",)) is None
