@@ -96,7 +96,13 @@ def glm_effect_figures(result, brain, meshes):
     return figures
 
 
-def choose_grayordinate(loaded, result, requested=None):
+def choose_grayordinate(loaded, result, requested=None, *, labels=None, regions=None):
+    """Requested index, or the cortical grayordinate with the strongest task response.
+
+    The default passes the task-response filter in the most sessions, then has the
+    highest median optimized-HRF GLM task delta R2 across sessions. With ``regions``,
+    only grayordinates whose entry in ``labels`` names one of them are considered.
+    """
     if requested is not None:
         if (
             isinstance(requested, bool)
@@ -105,12 +111,22 @@ def choose_grayordinate(loaded, result, requested=None):
         ):
             raise ValueError("grayordinate must be a valid zero-based integer index")
         return int(requested)
-    available = result["hrf"]["summary"][3] >= 2
+    passing = result["task_response"]["passing_sessions"]
+    r2 = np.stack([r["task_delta_r2"] for r in loaded["records"]])
+    median = np.full(len(passing), -np.inf)
+    finite = np.isfinite(r2).any(axis=0)
+    median[finite] = np.nanmedian(r2[:, finite], axis=0)
+    available = (result["hrf"]["summary"][3] >= 2) & (passing > 0)
+    if regions is not None:
+        available &= np.isin(np.asarray(labels, dtype=object), list(regions))
     cortex = loaded["brain"].vertex >= 0
     candidates = np.flatnonzero(available & cortex)
     if not len(candidates):
         candidates = np.flatnonzero(available)
-    return int(candidates[0]) if len(candidates) else None
+    if not len(candidates):
+        return None
+    order = np.lexsort((-median[candidates], -passing[candidates]))
+    return int(candidates[order[0]])
 
 
 def grayordinate_hrf_figure(loaded, result, grayordinate):

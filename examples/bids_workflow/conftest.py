@@ -154,6 +154,16 @@ def saved_sessions(tmp_path):
             [ids, [0.1, 0.2, np.nan], [0.1, 0.1, np.nan], [0, 0.1, np.nan]],
             ["hrf_id", "selected_cv_r2", "canonical_cv_r2", "delta_cv_r2"],
         )
+        add(
+            "OptimizedGLM",
+            "rsquared",
+            [
+                [0.5, 0.5, np.nan],
+                [0.4, 0.4, np.nan],
+                [0.01 if i == 0 else 0.1, 0.1, np.nan],
+            ],
+            ["full_r2", "confounds_r2", "task_delta_r2"],
+        )
         for optimized, prefix in enumerate(("Canonical", "Optimized")):
             shift = optimized * (i + 1)
             add(

@@ -108,8 +108,28 @@ def _glm_artifacts(base, brain, result):
     ]
 
 
-def _metadata(loaded, sources):
+def _response_artifact(base, brain, result):
+    response = result["task_response"]
+    return scalar_artifact(
+        f"{base}Response_stat-sessions.dscalar.nii",
+        brain,
+        response["passing_sessions"][None].astype(float),
+        ["passing_sessions"],
+    )
+
+
+def _response_metadata(result):
     return dict(
+        min_task_delta_r2=result["task_response"]["min_task_delta_r2"],
+        source="Each session's desc-OptimizedGLM_stat-rsquared task_delta_r2 (full minus confound-only R2 with the selected HRF)",
+        rule="A session's HRF, beta, and GLM estimates at a grayordinate count only where its task delta R2 exceeds the threshold; null keeps every session",
+        caveat="Selection uses the optimized model's in-sample fit, which favors optimized over canonical in paired comparisons",
+    )
+
+
+def _metadata(loaded, result, sources):
+    return dict(
+        task_response_filter=_response_metadata(result),
         subject=loaded["subject"],
         sessions=loaded["sessions"],
         estimators=loaded["estimators"],
@@ -155,6 +175,7 @@ def save_multisession(output, loaded, result, *, figures=None):
         base, brain, loaded, result
     )
     artifacts.extend(_glm_artifacts(base, brain, result))
+    artifacts.append(_response_artifact(base, brain, result))
     hrf = result["hrf"]
     pairs = pd.DataFrame(
         dict(
@@ -167,7 +188,9 @@ def save_multisession(output, loaded, result, *, figures=None):
         [
             table_artifact(base + "_betasummary.tsv", beta_summary_table(result)),
             table_artifact(base + "_hrfpairs.tsv", pairs),
-            json_artifact(base + "_metadata.json", _metadata(loaded, sources)),
+            json_artifact(
+                base + "_metadata.json", _metadata(loaded, result, sources)
+            ),
         ]
     )
     for name, figure in (figures or {}).items():

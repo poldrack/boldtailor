@@ -83,6 +83,23 @@ def test_discovery_uses_fslr_meshes_and_supports_explicit_paths(surface_files):
         surfaces().find_surface_meshes(root, "sub-07")
 
 
+def test_discovery_accepts_fmriprep_desc_preproc_meshes(surface_files):
+    """Verify discovery finds fMRIPrep 25 meshes named with a desc-preproc entity."""
+    root, paths = surface_files
+    renamed = {}
+    for hemi, path in paths.items():
+        target = path.with_name(
+            path.name.replace("_midthickness", "_desc-preproc_midthickness")
+        )
+        path.rename(target)
+        renamed[hemi] = target
+    pial = renamed["left"].with_name(
+        renamed["left"].name.replace("midthickness", "pial")
+    )
+    pial.write_bytes(renamed["left"].read_bytes())
+    assert surfaces().find_surface_meshes(root, "sub-07") == renamed
+
+
 def test_surface_figure_keeps_signed_shared_scale_and_missing_data(
     cortical_axis, surface_files, tmp_path
 ):
