@@ -79,6 +79,15 @@ def _parameters(values):
     return values
 
 
+def _rounded(parameters):
+    """Parameters at 6 significant digits: the precision that defines a candidate.
+
+    Sampled parameters differ across platforms at the 1e-12 level, and kernel
+    curves at the 1e-14 level, so neither may enter a library's identity.
+    """
+    return [float(f"{p:.6g}") for p in parameters]
+
+
 def _sampling(tr, oversampling):
     if not np.isfinite(tr) or tr <= 0:
         raise ValueError("TR must be positive and finite")
@@ -211,7 +220,13 @@ class HrfCandidate:
 
 
 class HrfLibrary:
-    """Owned candidate order and 0.1-second curves; table access returns a copy."""
+    """Owned candidate order and 0.1-second curves; table access returns a copy.
+
+    ``fingerprint`` hashes candidate IDs, kinds, and parameters rounded to 6
+    significant digits, so it is stable across platforms and through the
+    parameter-table round trip; see :func:`legacy_fingerprint` for the older
+    curve-byte hash stored in earlier outputs.
+    """
 
     __slots__ = ("_candidates", "_curves", "_times", "_fingerprint", "_origin")
 
@@ -233,8 +248,8 @@ class HrfLibrary:
         curves = np.zeros((len(kernels), max(map(len, kernels))))
         for row, values in zip(curves, kernels, strict=True):
             row[: len(values)] = values
-        identity = [(c.id, c.kind, c.parameters) for c in resolved]
-        digest = sha256(json.dumps(identity).encode() + curves.tobytes()).hexdigest()
+        identity = [(c.id, c.kind, _rounded(c.parameters)) for c in resolved]
+        digest = sha256(json.dumps(identity).encode()).hexdigest()
         self._candidates = resolved
         self._curves = readonly_array(curves)
         self._times = readonly_array(np.arange(curves.shape[1]) * 0.1)
@@ -791,6 +806,18 @@ def timing_hrf_library(n_samples=512, *, seed=0, bounds=None, onset=0.0, duratio
         rejected=rejected,
     )
     return HrfLibrary.from_parameters(rows, origin=origin)
+
+
+def legacy_fingerprint(library, curves):
+    """The pre-parameter-based fingerprint: exact parameters plus curve bytes.
+
+    Outputs written before fingerprints became parameter-based store this hash.
+    Recomputing it from the *saved* curves lets loaders accept those outputs on
+    any platform; new code never writes it.
+    """
+    identity = [(c.id, c.kind, c.parameters) for c in library.candidates]
+    payload = np.ascontiguousarray(curves, dtype=float).tobytes()
+    return sha256(json.dumps(identity).encode() + payload).hexdigest()
 
 
 def glmsingle_hrf_library():

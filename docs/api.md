@@ -337,7 +337,10 @@ From `boldtailor.hrf_library`:
 
 `HrfLibrary` exposes `candidates`, `parameter_table`, `timing_table`,
 `parameter_bounds`, `informative_parameters`, `candidate_bound_flags(margin=0.02)`,
-`curves`, `times`, `origin`, and `fingerprint`.
+`curves`, `times`, `origin`, and `fingerprint`. The fingerprint hashes candidate
+IDs, kinds, and parameters rounded to 6 significant digits, so it is stable across
+platforms; `legacy_fingerprint(library, curves)` recomputes the older curve-byte
+hash that outputs written before this definition store.
 
 From `boldtailor.hrf_selection` and `boldtailor.hrf_options`:
 
