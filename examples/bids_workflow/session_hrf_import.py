@@ -9,7 +9,7 @@ import pandas as pd
 
 from boldtailor.cifti import spatial_signature
 from boldtailor.model import event_normalization
-from boldtailor.hrf_library import HrfLibrary
+from boldtailor.hrf_library import HrfLibrary, legacy_fingerprint
 from boldtailor.workflow.inputs import (
     trimmed_sources,
     make_blocks,
@@ -37,22 +37,37 @@ _ERRORS = (
 )
 
 
+def _close(saved, expected):
+    """Equal up to cross-platform floating-point noise in the kernel functions."""
+    return saved.shape == expected.shape and np.allclose(
+        saved, expected, rtol=0, atol=1e-9
+    )
+
+
 def _same_library(root, stem, library):
+    """The fingerprints an export of ``library`` may carry, or None if it differs.
+
+    Exports written before parameter-based fingerprints store the curve-byte
+    hash, recomputed here from the saved curves.
+    """
     table = pd.read_csv(
         root / f"{stem}_desc-HRF_library.tsv",
         sep="\t",
         float_precision="round_trip",
     )
     recovered = HrfLibrary.from_table(table)
-    with np.load(root / f"{stem}_desc-HRF_library.npz", allow_pickle=False) as curves:
-        return (
-            recovered.fingerprint == library.fingerprint
-            and np.array_equal(curves["curves"], library.curves)
-            and np.array_equal(curves["times"], library.times)
-        )
+    with np.load(root / f"{stem}_desc-HRF_library.npz", allow_pickle=False) as saved:
+        curves, times = saved["curves"], saved["times"]
+    if recovered.fingerprint != library.fingerprint:
+        return None
+    if not (_close(curves, library.curves) and _close(times, library.times)):
+        return None
+    return frozenset({library.fingerprint, legacy_fingerprint(library, curves)})
 
 
-def _matching_provenance(records, runs, root, library, maps, limit, task_model):
+def _matching_provenance(
+    records, runs, root, library, maps, limit, task_model, accepted
+):
     covered = set()
     brain = runs[0].image.header.get_axis(1)
     for block in records:
@@ -75,7 +90,7 @@ def _matching_provenance(records, runs, root, library, maps, limit, task_model):
         activity = provenance["activities"][-1]
         if (
             activity["name"] != "hrf_selection"
-            or activity["library_fingerprint"] != library.fingerprint
+            or activity["library_fingerprint"] not in accepted
             or activity["run_labels"] != [r.label for r in runs]
             or activity["oversampling"] != 50
             or activity["feature_signature"] != spatial_signature(brain, indices)
@@ -110,12 +125,15 @@ def _expected_metadata(runs, library, settings, task_model):
     )
 
 
-def _compatible_export(directory, settings, expected, limit, n_features):
+def _compatible_export(directory, settings, expected, limit, n_features, accepted):
     path = directory / f"{settings.stem}_desc-boldtailor_metadata.json"
     if not path.is_file():
         return False
     saved = json.loads(path.read_text())
-    if any(saved[k] != expected[k] for k in METADATA_KEYS):
+    if saved["library_fingerprint"] not in accepted:
+        return False
+    keys = [k for k in METADATA_KEYS if k != "library_fingerprint"]
+    if any(saved[k] != expected[k] for k in keys):
         return False
     saved_limit = saved["settings"].get("max_grayordinates")
     covered = n_features if saved_limit is None else min(saved_limit, n_features)
@@ -140,16 +158,20 @@ def _read_export(directory, settings, brain, library, limit):
 def _import_from(directory, runs, settings, library, expected, inputs, task_model):
     brain = runs[0].image.header.get_axis(1)
     limit = inputs["limit"]
-    if not _compatible_export(directory, settings, expected, limit, len(brain)):
+    accepted = _same_library(directory, settings.stem, library)
+    if accepted is None:
         return None
-    stem = settings.stem
-    if not _same_library(directory, stem, library):
+    if not _compatible_export(
+        directory, settings, expected, limit, len(brain), accepted
+    ):
         return None
     if not _same_inputs(directory, inputs["artifacts"]):
         return None
     maps, records, path = _read_export(directory, settings, brain, library, limit)
     root = settings.bids_dir
-    if _matching_provenance(records, runs, root, library, maps, limit, task_model):
+    if _matching_provenance(
+        records, runs, root, library, maps, limit, task_model, accepted
+    ):
         return maps, records, path
     return None
 
