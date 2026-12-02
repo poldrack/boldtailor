@@ -7,7 +7,7 @@ import nibabel as nib
 import numpy as np
 import pandas as pd
 
-from boldtailor.hrf_library import HrfLibrary
+from boldtailor.hrf_library import HrfLibrary, legacy_fingerprint
 from boldtailor.cifti import read_scalar
 from boldtailor.diagnostics import ONE_SAMPLE_T_NAMES as ACTIVATION_NAMES
 from boldtailor.reliability import library_indices
@@ -70,14 +70,22 @@ def summary_paths(output, subject, session, estimators):
     return paths
 
 
+def _close(saved, rebuilt):
+    """Equal up to cross-platform floating-point noise in the kernel functions."""
+    return saved.shape == rebuilt.shape and np.allclose(
+        saved, rebuilt, rtol=0, atol=1e-9
+    )
+
+
 def _library(paths, metadata):
     table = pd.read_csv(paths["parameters"], sep="\t", float_precision="round_trip")
     library = HrfLibrary.from_table(table)
     with np.load(paths["curves"], allow_pickle=False) as archive:
-        same = np.array_equal(library.curves, archive["curves"]) and np.array_equal(
-            library.times, archive["times"]
-        )
-    if not same or metadata["library_fingerprint"] != library.fingerprint:
+        curves, times = archive["curves"], archive["times"]
+    same = _close(curves, library.curves) and _close(times, library.times)
+    # Outputs written before parameter-based fingerprints store the curve-byte hash.
+    accepted = {library.fingerprint, legacy_fingerprint(library, curves)}
+    if not same or metadata["library_fingerprint"] not in accepted:
         raise ValueError(f"Saved HRF library is inconsistent: {paths['curves']}")
     return library
 

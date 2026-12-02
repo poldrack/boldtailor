@@ -410,6 +410,9 @@ with the default 533-HRF library and fractional CV. Set `fit_missing=False` to r
 existing results instead. `analysis_config` supplies fitting overrides; otherwise
 scientific settings inherit from the first completed session. Conflicting
 settings, axes, or libraries fail explicitly rather than mixing analyses.
+Sessions fitted on another machine load: library identity is parameter-based,
+saved curves are compared with a small tolerance, and the older curve-byte
+fingerprint in existing metadata is still accepted.
 
 Every session uses `rt_model="ConsDurRTDur"` (set `rt_model="ConsDurRTMod"` for
 RT amplitude modulation, or `None` to inherit the completed sessions' model).
