@@ -62,7 +62,8 @@ def _same_library(root, stem, library):
         return None
     if not (_close(curves, library.curves) and _close(times, library.times)):
         return None
-    return frozenset({library.fingerprint, legacy_fingerprint(library, curves)})
+    # The legacy hash covers exact parameters, so take them from the saved table.
+    return frozenset({library.fingerprint, legacy_fingerprint(recovered, curves)})
 
 
 def _matching_provenance(
