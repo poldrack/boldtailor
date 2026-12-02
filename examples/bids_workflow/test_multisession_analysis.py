@@ -8,6 +8,8 @@ import nibabel as nib
 import numpy as np
 import pytest
 
+from boldtailor.hrf_library import legacy_fingerprint
+
 
 def api(module):
     try:
@@ -331,3 +333,39 @@ def test_glm_figures_name_the_rt_regressor_that_was_fitted(
     np.testing.assert_array_equal(
         maps["CanonicalGLM"], result["glm"]["canonical_mean"][row]
     )
+
+
+def _rewrite_library(root, session, curves, fingerprint):
+    base = root / f"sub-07/{session}/func/sub-07_{session}_task-nsdcore"
+    npz = base.with_name(base.name + "_desc-HRF_library.npz")
+    with np.load(npz) as archive:
+        times = archive["times"]
+    np.savez_compressed(npz, times=times, curves=curves)
+    meta_path = base.with_name(base.name + "_desc-boldtailor_metadata.json")
+    meta = json.loads(meta_path.read_text())
+    meta["library_fingerprint"] = fingerprint
+    meta_path.write_text(json.dumps(meta))
+
+
+def test_platform_noise_in_saved_curves_with_a_legacy_fingerprint_loads(
+    saved_sessions,
+):
+    """Accept curves within tolerance when metadata holds the pre-change curve-byte fingerprint."""
+    root, sessions, library, _ = saved_sessions
+    noisy = library.curves + 1e-13
+    _rewrite_library(root, sessions[0], noisy, legacy_fingerprint(library, noisy))
+    record = api("inputs").load_one_session(root, "sub-07", sessions[0], ["OLS"])
+    assert record["library"].fingerprint == library.fingerprint
+
+
+@pytest.mark.parametrize("case", ["curves", "fingerprint"])
+def test_saved_library_beyond_tolerance_or_with_unknown_fingerprint_is_rejected(
+    saved_sessions, case
+):
+    """Reject curves that differ by more than noise, and fingerprints matching neither form."""
+    root, sessions, library, _ = saved_sessions
+    curves = library.curves + (1e-3 if case == "curves" else 0.0)
+    fingerprint = library.fingerprint if case == "curves" else "0" * 64
+    _rewrite_library(root, sessions[0], curves, fingerprint)
+    with pytest.raises(ValueError, match="inconsistent"):
+        api("inputs").load_one_session(root, "sub-07", sessions[0], ["OLS"])
