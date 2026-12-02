@@ -203,3 +203,35 @@ def test_informative_parameters_need_three_levels_and_nonzero_width():
 def test_two_level_library_has_no_informative_parameters(two_candidate_library):
     """Verify two level library has no informative parameters."""
     assert two_candidate_library.informative_parameters == ()
+
+
+def test_fingerprint_depends_on_parameters_rounded_to_six_significant_digits():
+    """Ignore sub-rounding parameter noise and curve bytes; change with a real parameter change."""
+    cls, _ = library_api()
+    base = cls.from_parameters([[3.0, 10.0, 0.5, 0.5, 2.0, 0, 36]])
+    noisy = cls.from_parameters(
+        [[3.0 * (1 + 1e-9), 10.0, 0.5 * (1 - 2e-12), 0.5, 2.0, 0, 36]]
+    )
+    changed = cls.from_parameters([[3.001, 10.0, 0.5, 0.5, 2.0, 0, 36]])
+    assert len(base.fingerprint) == 64
+    assert noisy.fingerprint == base.fingerprint
+    assert changed.fingerprint != base.fingerprint
+    assert not np.array_equal(noisy.curves, base.curves)
+
+
+def test_legacy_fingerprint_reproduces_the_curve_byte_hash():
+    """Recompute the pre-change curve-byte fingerprint from supplied curves."""
+    from hashlib import sha256
+    import json
+
+    from boldtailor.hrf_library import legacy_fingerprint
+
+    cls, _ = library_api()
+    library = cls.from_parameters([[3.0, 10.0, 0.5, 0.5, 2.0, 0, 36]])
+    identity = [(c.id, c.kind, c.parameters) for c in library.candidates]
+    expected = sha256(
+        json.dumps(identity).encode() + library.curves.tobytes()
+    ).hexdigest()
+    assert legacy_fingerprint(library, library.curves) == expected
+    assert legacy_fingerprint(library, library.curves + 1e-13) != expected
+    assert legacy_fingerprint(library, library.curves) != library.fingerprint
