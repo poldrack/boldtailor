@@ -164,3 +164,62 @@ def test_activation_surface_uses_fixed_t_scale(cortical_axis, surface_files, mag
         fig.canvas.draw()
     finally:
         plt.close(fig)
+
+
+def test_delta_r2_differences_pairs_models_by_estimator_suffix():
+    """Pair canonical with optimized ΔR² per estimator, keep NaN, and drop unpaired models."""
+    nan = np.nan
+    maps = {
+        "CanonicalGLM": np.array([0.1, 0.2, nan, 0.0, 0.3]),
+        "OptimizedGLM": np.array([0.3, 0.1, 0.5, nan, 0.3]),
+        "OptimizedTrialRidge": np.array([0.9, 0.9, 0.9, 0.9, 0.9]),
+        "CanonicalTrialOLS": np.array([0.0, 0.0, 0.0, 0.0, 0.0]),
+        "OptimizedTrialOLS": np.array([0.2, -0.1, 0.0, 0.0, 0.0]),
+    }
+    result = surfaces().delta_r2_differences(maps)
+    assert list(result) == ["GLM", "TrialOLS"]
+    np.testing.assert_allclose(result["GLM"], [0.2, -0.1, nan, nan, 0.0])
+    np.testing.assert_allclose(result["TrialOLS"], [0.2, -0.1, 0.0, 0.0, 0.0])
+    assert surfaces().delta_r2_differences({}) == {}
+    np.testing.assert_allclose(maps["CanonicalGLM"], [0.1, 0.2, nan, 0.0, 0.3])
+
+
+def test_delta_r2_difference_scale_is_symmetric_and_ignores_volume(
+    cortical_axis, surface_files
+):
+    """Use a shared ±max|Δ| red–blue scale from cortical values only, with estimator row labels."""
+    _, meshes = surface_files
+    maps = {
+        "GLM": np.array([0.1, -0.35, np.nan, 999, 0.2, 0, -0.1, 0.05]),
+        "TrialOLS": np.array([0.0, 0.1, 0.1, -999, -0.2, 0, 0.3, np.nan]),
+    }
+    fig = surfaces().surface_figure(
+        maps, cortical_axis, meshes, statistic="delta_r2_difference"
+    )
+    try:
+        assert len([a for a in fig.axes if a.name == "3d"]) == 8
+        np.testing.assert_allclose(fig.axes[-1].get_ylim(), [-0.35, 0.35])
+        assert fig.axes[-1].get_ylabel() == "Optimized − canonical task ΔR²"
+        assert fig.axes[0].texts[0].get_text() == "GLM"
+        assert fig.axes[4].texts[0].get_text() == "trial OLS"
+        fig.canvas.draw()
+    finally:
+        plt.close(fig)
+
+
+def test_all_nan_delta_r2_difference_falls_back_to_unit_scale(
+    cortical_axis, surface_files
+):
+    """Render an all-NaN difference map on a ±1 scale without warnings."""
+    _, meshes = surface_files
+    fig = surfaces().surface_figure(
+        {"GLM": np.full(8, np.nan)},
+        cortical_axis,
+        meshes,
+        statistic="delta_r2_difference",
+    )
+    try:
+        np.testing.assert_allclose(fig.axes[-1].get_ylim(), [-1, 1])
+        fig.canvas.draw()
+    finally:
+        plt.close(fig)

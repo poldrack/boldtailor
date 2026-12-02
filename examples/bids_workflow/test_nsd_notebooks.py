@@ -397,7 +397,13 @@ def test_workflow_notebook_runs_the_package_workflow_and_shows_its_outputs(
     _assert_beta_exports(scalars, files)
     metadata = _assert_metadata(files, library_config, curves)
     plots = [p for p in files if p.name.endswith("_plot.png")]
-    for name in ("HRFCurveReliability", "GLMR2Surface", "BetaR2Surface", "RTSurface"):
+    for name in (
+        "HRFCurveReliability",
+        "GLMR2Surface",
+        "DeltaR2DifferenceSurface",
+        "BetaR2Surface",
+        "RTSurface",
+    ):
         assert any(f"desc-{name}_plot.png" in p.name for p in plots)
     # The explicit walkthrough displays figure objects, sometimes also auto-rendered
     # by Jupyter. Saved PNGs use export settings and are embedded in the report.

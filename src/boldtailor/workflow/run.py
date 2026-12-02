@@ -343,8 +343,17 @@ def _add_surface_figures(session, glms, beta_models, activation, figures):
 def _surface_maps(glms, models, activation):
     activation = activation or {}
     rt = {k: m.fit["rt"]["all"] for k, m in models.items() if m.fit["rt"] is not None}
+    delta_r2 = {
+        **{k: v["r2"][2] for k, v in glms.items()},
+        **{k: m.fit["r2"][2] for k, m in models.items()},
+    }
     return [
         ("GLMR2Surface", {k: v["r2"][0] for k, v in glms.items()}, "r2"),
+        (
+            "DeltaR2DifferenceSurface",
+            surfaces.delta_r2_differences(delta_r2),
+            "delta_r2_difference",
+        ),
         ("BetaR2Surface", {k: m.fit["r2"][2] for k, m in models.items()}, "delta_r2"),
         ("BetaActivationSurface", {k: a["t"] for k, a in activation.items()}, "t"),
         ("RTSurface", rt if activation else {}, "rt"),
