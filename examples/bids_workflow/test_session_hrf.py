@@ -364,3 +364,39 @@ def test_cache_request_records_time_on_task_hrf_normalization(
     result = run_sessions(session_data, tmp_path / "out", library, sessions_limit=1)
     metadata = json.loads(result[0].cache_path.read_text())
     assert metadata["request"]["hrf_normalization"] == "peak_one_reference_event"
+
+
+def test_exports_with_platform_noise_and_legacy_fingerprints_are_reused(
+    session_data, library, tmp_path, monkeypatch, workflow_export
+):
+    """Reuse an export whose curves carry platform noise and whose metadata holds the legacy fingerprint."""
+    from boldtailor.hrf_library import legacy_fingerprint
+
+    root, prep = session_data
+    npz = next(workflow_export.rglob("*_desc-HRF_library.npz"))
+    with np.load(npz) as archive:
+        noisy, times = archive["curves"] + 1e-13, archive["times"]
+    np.savez_compressed(npz, times=times, curves=noisy)
+    legacy = legacy_fingerprint(library, noisy)
+    meta_path = next(workflow_export.rglob("*_desc-boldtailor_metadata.json"))
+    meta = json.loads(meta_path.read_text())
+    meta["library_fingerprint"] = legacy
+    meta_path.write_text(json.dumps(meta))
+    prov_path = next(workflow_export.rglob("*_desc-HRF_provenance.json"))
+    records = json.loads(prov_path.read_text())
+    for block in records:
+        for activity in block["scopes"]["all"]["selection_provenance"]["activities"]:
+            activity["library_fingerprint"] = legacy
+    prov_path.write_text(json.dumps(records))
+    monkeypatch.setattr(
+        session_api(), "fit_session", lambda *a, **k: pytest.fail("should import")
+    )
+    result = session_api().estimate_sessions(
+        root,
+        prep,
+        tmp_path / "output",
+        library=library,
+        sessions=["ses-nsd10"],
+        reuse_roots=[workflow_export],
+    )
+    assert result[0].reused_from is not None
