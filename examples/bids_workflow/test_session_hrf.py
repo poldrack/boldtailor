@@ -400,3 +400,48 @@ def test_exports_with_platform_noise_and_legacy_fingerprints_are_reused(
         reuse_roots=[workflow_export],
     )
     assert result[0].reused_from is not None
+
+
+def test_legacy_exports_are_reused_by_a_library_sampled_on_another_platform(
+    session_data, library, tmp_path, monkeypatch, workflow_export
+):
+    """Accept a legacy export when the importing library's parameters carry 1e-12 cross-platform noise."""
+    from boldtailor.hrf_library import HrfLibrary, legacy_fingerprint
+
+    root, prep = session_data
+    npz = next(workflow_export.rglob("*_desc-HRF_library.npz"))
+    with np.load(npz) as archive:
+        saved = archive["curves"]
+    legacy = legacy_fingerprint(library, saved)
+    for path in workflow_export.rglob("*_desc-boldtailor_metadata.json"):
+        meta = json.loads(path.read_text())
+        meta["library_fingerprint"] = legacy
+        path.write_text(json.dumps(meta))
+    for path in workflow_export.rglob("*_desc-HRF_provenance.json"):
+        records = json.loads(path.read_text())
+        for block in records:
+            for activity in block["scopes"]["all"]["selection_provenance"][
+                "activities"
+            ]:
+                activity["library_fingerprint"] = legacy
+        path.write_text(json.dumps(records))
+    rows = [
+        [*(p * (1 + 2e-12) for p in c.parameters[:5]), *c.parameters[5:]]
+        for c in library.candidates
+        if c.kind == "double_gamma"
+    ]
+    local = HrfLibrary.from_parameters(rows, dict(library.origin))
+    assert local.fingerprint == library.fingerprint
+    assert not np.array_equal(local.curves, library.curves)
+    monkeypatch.setattr(
+        session_api(), "fit_session", lambda *a, **k: pytest.fail("should import")
+    )
+    result = session_api().estimate_sessions(
+        root,
+        prep,
+        tmp_path / "output",
+        library=local,
+        sessions=["ses-nsd10"],
+        reuse_roots=[workflow_export],
+    )
+    assert result[0].reused_from is not None
