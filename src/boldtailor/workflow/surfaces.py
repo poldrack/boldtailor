@@ -23,9 +23,11 @@ VIEWS = (
 def find_surface_meshes(fmriprep_dir, subject, *, paths=None):
     """Find subject fsLR 32k midthickness meshes, or use explicit left/right paths.
 
-    Return None if either hemisphere is unavailable. Multiple matches require
-    explicit paths, preventing an arbitrary choice across anatomical sessions.
-    Explicit meshes must use the same fsLR vertex ordering as the CIFTI data.
+    Return None if either hemisphere is unavailable. fMRIPrep 25 may write a
+    ``desc-preproc`` copy beside the plain mesh; the plain one is preferred.
+    Other multiple matches require explicit paths, preventing an arbitrary
+    choice across anatomical sessions. Explicit meshes must use the same fsLR
+    vertex ordering as the CIFTI data.
     """
     if paths is not None:
         if set(paths) != {"left", "right"}:
@@ -38,7 +40,7 @@ def find_surface_meshes(fmriprep_dir, subject, *, paths=None):
     folder = Path(fmriprep_dir) / subject
     result = {}
     for hemi, code in (("left", "L"), ("right", "R")):
-        matches = sorted(
+        matches = _unique_mesh(
             folder.rglob(f"*_hemi-{code}_space-fsLR_den-32k*_midthickness.surf.gii")
         )
         if len(matches) > 1:
@@ -48,6 +50,18 @@ def find_surface_meshes(fmriprep_dir, subject, *, paths=None):
         if matches:
             result[hemi] = matches[0]
     return result if len(result) == 2 else None
+
+
+def _unique_mesh(matches):
+    """Drop desc-preproc copies that shadow a plain mesh in the same folder."""
+    matches = sorted(matches)
+    found = set(matches)
+
+    def shadowed(path):
+        plain = path.with_name(path.name.replace("_desc-preproc_", "_"))
+        return plain != path and plain in found
+
+    return [path for path in matches if not shadowed(path)]
 
 
 def _load_meshes(paths, brain):

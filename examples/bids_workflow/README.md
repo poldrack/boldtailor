@@ -270,7 +270,9 @@ By default, the notebook uses the subject's `space-fsLR_den-32k_midthickness`
 surfaces from fMRIPrep. Set `surface_meshes={"left": path, "right": path}` in
 the settings to use another matching fsLR mesh, such as an inflated surface.
 Native FreeSurfer and fsaverage meshes are not interchangeable with fsLR.
-Multiple anatomical matches require explicit paths. No template is downloaded.
+Multiple anatomical matches require explicit paths; a `desc-preproc` copy that
+fMRIPrep 25 writes beside the plain mesh is ignored in favor of the plain one.
+No template is downloaded.
 Set `surface_maps=False` to disable the figures; if neither matching bilateral
 surface pair nor explicit paths are available, plotting is skipped with a message.
 
