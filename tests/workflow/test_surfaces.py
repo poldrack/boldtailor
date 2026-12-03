@@ -223,3 +223,19 @@ def test_all_nan_delta_r2_difference_falls_back_to_unit_scale(
         fig.canvas.draw()
     finally:
         plt.close(fig)
+
+
+def test_discovery_prefers_plain_mesh_over_its_desc_preproc_twin(surface_files):
+    """Verify discovery picks the plain fsLR mesh when fMRIPrep also wrote a
+    desc-preproc copy beside it, instead of refusing as ambiguous."""
+    root, paths = surface_files
+    for path in paths.values():
+        twin = path.with_name(
+            path.name.replace("_midthickness", "_desc-preproc_midthickness")
+        )
+        twin.write_bytes(path.read_bytes())
+    assert surfaces().find_surface_meshes(root, "sub-07") == paths
+    other = paths["left"].with_name(paths["left"].name.replace("nsdanat", "anat2"))
+    other.write_bytes(paths["left"].read_bytes())
+    with pytest.raises(ValueError, match="multiple|ambiguous"):
+        surfaces().find_surface_meshes(root, "sub-07")
