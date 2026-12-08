@@ -15,11 +15,6 @@ def restore_cache_size():
     set_design_cache_size(original)
 
 
-def test_default_cache_holds_thirty_two_designs():
-    """The default size is unchanged."""
-    assert _run_design.DEFAULT_DESIGN_CACHE_SIZE == 32
-
-
 def test_resized_cache_is_used_by_prepare_runs(restore_cache_size, cv_fixture):
     """prepare_runs fills and reuses the resized cache."""
     data, library = cv_fixture

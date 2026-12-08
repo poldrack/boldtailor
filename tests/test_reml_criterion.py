@@ -124,7 +124,7 @@ def test_slope_matches_finite_differences(rho):
         assert_allclose(criterion_slope(_at(r), terms), expected, rtol=1e-6)
 
 
-def test_joint_value_and_slope_match_separate_evaluations(ar1):
+def test_joint_value_and_slope_match_separate(ar1):
     """Verify joint value and slope match separate evaluations."""
     from boldtailor.reml import pool_terms, pooled_value_and_slope
 

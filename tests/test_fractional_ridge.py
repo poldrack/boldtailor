@@ -50,7 +50,7 @@ def test_fraction_path_matches_requested_norm_and_oracle(regression):
     assert abs(outputs[1][2][0] - outputs[1][2][1]) > 0.01
 
 
-def test_fraction_mapping_preserves_target_scaling_and_unpenalized_confounds(
+def test_fraction_fit_scaling_and_confounds(
     regression,
 ):
     """Verify fraction mapping preserves target scaling and unpenalized confounds."""
@@ -78,7 +78,7 @@ def test_fraction_mapping_preserves_target_scaling_and_unpenalized_confounds(
 
 
 @pytest.mark.parametrize("prepared", [False, True])
-def test_fraction_solver_handles_ill_conditioning_and_undefined_features(
+def test_fraction_solver_ill_conditioned_and_nan(
     regression, prepared
 ):
     """Verify fraction solver handles ill conditioning and undefined features."""
@@ -122,7 +122,7 @@ def test_invalid_fraction_grids_fail(regression, fractions):
 
 
 @pytest.mark.parametrize("selected", [False, True])
-def test_public_fraction_fits_keep_trial_units_and_hrf_groups(
+def test_public_fraction_fits_match_oracle(
     selected_fixture, selected
 ):
     """Verify public fraction fits keep trial units and HRF groups."""
@@ -214,7 +214,7 @@ def test_prepared_fraction_rejects_invalid_values(regression, fraction):
 
 
 @pytest.mark.parametrize("selected", [False, True])
-def test_fraction_results_own_arrays_without_solver_mutation(
+def test_fraction_results_copy_input_arrays(
     selected_fixture, selected
 ):
     """Verify fraction results own arrays without solver mutation."""
@@ -260,7 +260,7 @@ def test_prepare_fraction_betas_factorizes_once(regression, monkeypatch):
     assert sorted(calls) == sorted([n.shape, x.shape])
 
 
-def test_fraction_alphas_returns_zero_for_zero_ols_column():
+def test_fraction_alphas_zero_ols_column():
     """Verify fraction_alphas returns 0.0 without NaN division for a zero-norm OLS column."""
     s = np.array([3.0, 1.0])
     ols = np.array([[0.0, 1.0], [0.0, 2.0]])

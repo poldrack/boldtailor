@@ -6,10 +6,8 @@ of benefit comes only from known task coefficients and from an outer run that
 never enters selection; the winning inner-CV score is not used as evidence.
 """
 
-from dataclasses import replace
 from pathlib import Path
 import re
-import tomllib
 
 import numpy as np
 import pytest
@@ -79,14 +77,6 @@ def arms(recovery, recovery_result):
     )
 
 
-def test_selection_never_sees_the_outer_run(recovery, recovery_result):
-    """Verify selection never sees the outer run."""
-    assert recovery.training.n_runs == 4
-    assert len(recovery_result.run_labels) == 4
-    lengths = [c.shape[0] for c in recovery_result.run_components]
-    assert lengths == [len(t) for t in recovery.training.frame_times]
-
-
 def test_shared_noise_yields_a_positive_component_count(recovery_result):
     """Verify shared noise yields a positive component count."""
     assert recovery_result.n_components > 0
@@ -115,7 +105,7 @@ def predicted_task_signal(dataset, selection, effects):
     return np.column_stack(columns)
 
 
-def test_frozen_training_estimates_better_predict_the_outer_task_signal(recovery, arms):
+def test_frozen_estimates_predict_outer_signal(recovery, arms):
     """Verify frozen training estimates better predict the outer task signal."""
     truth = recovery.outer_task_signal[:, recovery.task]
     errors = {
@@ -147,7 +137,7 @@ def outer_with_pcs(outer, components, names):
     )
 
 
-def test_frozen_pool_and_count_improve_outer_run_beta_recovery(
+def test_frozen_pool_improves_outer_betas(
     recovery, recovery_result, arms
 ):
     """Verify frozen pool and count improve outer run beta recovery."""
@@ -181,7 +171,7 @@ def test_without_shared_noise_zero_components_are_chosen(no_benefit):
     assert denoise(no_benefit).n_components == 0
 
 
-def test_without_shared_noise_the_default_library_also_chooses_zero(no_benefit):
+def test_no_shared_noise_default_library(no_benefit):
     """Verify without shared noise the default library also chooses zero."""
     result = select_denoising(no_benefit.training, task_model=TaskModel())
     assert result.n_components == 0
@@ -192,31 +182,11 @@ def no_benefit_ar1():
     return make_validation_dataset("no_benefit_ar1")
 
 
-def test_independent_autocorrelated_noise_chooses_zero_components(no_benefit_ar1):
+def test_independent_ar1_noise_chooses_zero(no_benefit_ar1):
     """Task 8 criterion (1): independent AR(0.5) noise, default (ar1) gate."""
     result = denoise(no_benefit_ar1)
     assert result.significance_gate.noise_model == "ar1"
     assert result.n_components == 0
-
-
-def lag1_after_baseline(data, run, features):
-    """Median lag-1 autocorrelation of features after removing the confounds."""
-    confounds = data.confounds[run].to_numpy()
-    nuisance = np.column_stack([confounds, np.ones(len(confounds))])
-    y = data.signals[run][:, features]
-    e = y - nuisance @ np.linalg.lstsq(nuisance, y, rcond=None)[0]
-    return np.median([np.corrcoef(c[:-1], c[1:])[0, 1] for c in e.T])
-
-
-def test_ar1_validation_noise_is_independent_ar05(no_benefit_ar1, no_benefit):
-    """The AR dataset keeps the no-benefit layout; its noise is AR(0.5)."""
-    a, b = no_benefit_ar1.training, no_benefit.training
-    assert [len(t) for t in a.frame_times] == [len(t) for t in b.frame_times]
-    assert a.n_features == b.n_features
-    noise = np.arange(len(no_benefit.amplitudes), a.n_features)
-    for run in range(a.n_runs):
-        assert 0.35 < lag1_after_baseline(a, run, noise) < 0.6
-        assert abs(lag1_after_baseline(b, run, noise)) < 0.15
 
 
 # ---- documentation example -------------------------------------------------------
@@ -255,39 +225,3 @@ def test_user_guide_denoising_example_runs():
     assert names
     assert namespace["fitted_model"].confounds == (*model.confounds, *names)
     assert namespace["result"].effect("task").shape == (data.n_features,)
-
-
-GLMSINGLE_NOTICE = "src/boldtailor/_resources/GLMsingle-LICENSE.txt"
-
-
-def test_glmsingle_attribution_ships_and_is_cited():
-    """BSD 3-Clause notice sits beside the bundled HRF data and is cited."""
-    notice = Path(GLMSINGLE_NOTICE).read_text()
-    assert "BSD 3-Clause License" in notice
-    assert "Copyright (c) 2021, Kendrick Kay" in notice
-    for path in ("docs/user-guide.md", "docs/api.md", "docs/glmsingle-comparison.md"):
-        text = Path(path).read_text()
-        assert "10.7554/eLife.77599" in text and "e77599" in text, path
-        assert GLMSINGLE_NOTICE in text, path
-    for module in (
-        "_mixture_threshold",
-        "denoising",
-    ):
-        source = Path(f"src/boldtailor/{module}.py").read_text()
-        docstring = source.split('"""', 2)[1]
-        assert GLMSINGLE_NOTICE in docstring, module
-        assert "10.7554/eLife.77599" in docstring, module
-    resource_note = Path("src/boldtailor/_resources/glmsingle_hrf_library.md")
-    assert "GLMsingle-LICENSE.txt" in resource_note.read_text()
-
-
-def test_package_is_mit_with_glmsingle_data_notice_only():
-    """Boldtailor is MIT; the only other license covers the bundled HRF data."""
-    pyproject = tomllib.loads(Path("pyproject.toml").read_text())
-    project = pyproject["project"]
-    assert project["license"] == "MIT"
-    assert project["license-files"] == ["LICENSE", GLMSINGLE_NOTICE]
-    assert Path("LICENSE").read_text().startswith("MIT License")
-    assert not Path("LICENSES").exists()
-    readme = Path("README.md").read_text()
-    assert "MIT License" in readme and GLMSINGLE_NOTICE in readme

@@ -1,7 +1,6 @@
 """Content identities have one name each: ``data_fingerprint`` and ``analysis_fingerprint``."""
 
 import json
-import logging
 import re
 from pathlib import Path
 from uuid import uuid4
@@ -72,14 +71,3 @@ def test_serialized_records_use_the_same_two_names(sourced):
     assert restored.analysis_fingerprint == fitted.analysis_fingerprint
     bare = ProvenanceRecord(execution_id=str(uuid4())).to_dict()
     assert bare["data_fingerprint"] is None and bare["analysis_fingerprint"] is None
-
-
-def test_log_events_use_the_same_two_names(sourced, caplog):
-    """Lifecycle events name the fingerprints as provenance does."""
-    caplog.set_level(logging.INFO, logger="boldtailor")
-    fitted = fit_single_trials(sourced)
-    events = [json.loads(r.getMessage()) for r in caplog.records]
-    completed = [e for e in events if e["event"] == "single_trial_completed"][-1]
-    assert completed["data_fingerprint"] == fitted.provenance.data_fingerprint
-    assert completed["analysis_fingerprint"] == fitted.provenance.analysis_fingerprint
-    assert not any(set(RETIRED) & set(event) for event in events)

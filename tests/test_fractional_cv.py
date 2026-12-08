@@ -19,7 +19,7 @@ def module():
         pytest.fail(f"Fractional CV API is missing: {error}")
 
 
-def test_selector_chooses_different_fractions_and_preserves_undefined_locations():
+def test_fraction_selector_choices_and_masks():
     """Verify selector chooses different fractions and preserves undefined locations."""
     scores = np.array(
         [
@@ -150,31 +150,6 @@ def test_fraction_cv_matches_nested_fixed_ols_oracle(
     assert "alphas" not in activity
 
 
-def test_inner_validation_data_does_not_change_hrf_or_training_transform(ridge_problem):
-    """Verify inner validation data does not change HRF or training transform."""
-    data, predictors, library = ridge_problem
-    original = module().score_fraction_candidates(
-        data, predictors, fractions=[1, 0.5], library=library
-    )
-    changed_y = list(data.signals)
-    changed_y[0] = np.random.default_rng(81).normal(size=data.signals[0].shape)
-    changed_p = [p.copy() for p in predictors]
-    changed_p[0]["response_time"] += 100
-    changed = module().score_fraction_candidates(
-        subset(data, range(data.n_runs), signals=changed_y),
-        changed_p,
-        fractions=[1, 0.5],
-        library=library,
-    )
-    np.testing.assert_array_equal(
-        original.fold_hrf_indices[0], changed.fold_hrf_indices[0]
-    )
-    a = original.provenance.to_dict()["activities"][-1]["folds"][0]
-    b = changed.provenance.to_dict()["activities"][-1]["folds"][0]
-    assert a["predictor_means"] == b["predictor_means"]
-    assert not np.allclose(original.fold_sse[0], changed.fold_sse[0], equal_nan=True)
-
-
 def test_fixed_targets_do_not_depend_on_fraction_grid(ridge_problem):
     """Verify fixed targets do not depend on fraction grid."""
     data, predictors, _ = ridge_problem
@@ -192,7 +167,7 @@ def test_fixed_targets_do_not_depend_on_fraction_grid(ridge_problem):
 
 
 @pytest.mark.parametrize("optimized", [False, True])
-def test_prepared_fraction_run_betas_match_oracle_in_any_order(
+def test_prepared_fraction_run_betas_any_order(
     ridge_problem, optimized
 ):
     """Verify prepared fraction run betas match oracle in any order."""

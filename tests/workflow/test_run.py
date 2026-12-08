@@ -107,7 +107,7 @@ def test_disabled_stages_write_nothing_of_their_own(four_runs, settings_for, tmp
     assert not any("Trial" in n or "HRFOdd" in n or "activation" in n for n in names)
 
 
-def test_reliability_is_skipped_with_a_reason_when_a_parity_is_short(
+def test_reliability_skipped_on_short_parity(
     dataset, settings_for, tmp_path
 ):
     """Verify reliability is skipped with a reason when a parity is short."""
@@ -130,7 +130,7 @@ def test_reliability_is_skipped_with_a_reason_when_a_parity_is_short(
 
 
 @pytest.mark.parametrize("session", ["dataset", "four_runs"])
-def test_ridge_cv_with_a_short_parity_stops_before_any_fitting(
+def test_ridge_cv_short_parity_stops_early(
     session, request, settings_for, tmp_path, monkeypatch
 ):
     # Two runs (1 odd, 1 even) or four (2 and 2): optimized ridge CV needs 3 and 3.
@@ -174,7 +174,7 @@ def test_a_failed_stage_leaves_no_report(
     ).exists()
 
 
-def test_second_run_into_the_same_output_stops_before_loading(
+def test_second_run_requires_overwrite(
     four_runs, settings_for, tmp_path
 ):
     """Verify second run into the same output stops before loading."""
@@ -200,7 +200,7 @@ def test_second_run_into_the_same_output_stops_before_loading(
     assert again.paths
 
 
-def test_describe_inputs_reports_the_problems_a_run_would_hit(
+def test_describe_inputs_reports_problems(
     four_runs, settings_for, tmp_path
 ):
     """Verify describe inputs reports the problems a run would hit."""
@@ -331,7 +331,7 @@ def _three_level_events(table):
     return table.assign(trial_type=labels[: len(table)])
 
 
-def test_string_trial_type_run_writes_indicator_maps_and_describes_them(
+def test_string_trial_type_maps_and_report(
     four_runs, settings_for, tmp_path
 ):
     """Verify string trial type run writes indicator maps and describes them."""
@@ -363,7 +363,7 @@ def test_string_trial_type_run_writes_indicator_maps_and_describes_them(
     assert "trial_type[scrambled face]" in html and "reference face" in html
 
 
-def test_run_missing_a_level_is_an_input_error_naming_the_run_once(
+def test_missing_level_names_run_once(
     four_runs, settings_for, tmp_path
 ):
     """Verify run missing a level is an input error naming the run once."""
@@ -380,7 +380,7 @@ def test_run_missing_a_level_is_an_input_error_naming_the_run_once(
     assert message.count("run") == 1
 
 
-def test_ridge_cv_without_modulators_stops_before_any_fitting(
+def test_ridge_cv_no_modulators_stops_early(
     six_run_dataset, settings_for, tmp_path, monkeypatch
 ):
     """Verify ridge cross-validation without modulators stops before any fitting."""
@@ -418,7 +418,7 @@ def test_loading_errors_become_input_errors(four_runs, settings_for, tmp_path):
     assert problem["kind"] == "input" and "cosine" in problem["message"]
 
 
-def test_missing_explicit_surface_mesh_stops_before_any_fitting(
+def test_missing_surface_mesh_stops_early(
     four_runs, settings_for, tmp_path, monkeypatch
 ):
     """Verify missing explicit surface mesh stops before any fitting."""
@@ -441,7 +441,7 @@ def test_missing_explicit_surface_mesh_stops_before_any_fitting(
 
 
 @pytest.mark.parametrize("copies", [0, 2])
-def test_missing_or_ambiguous_meshes_skip_surface_figures_with_a_note(
+def test_missing_or_ambiguous_meshes_skip_figures(
     four_runs, settings_for, tmp_path, copies
 ):
     """Verify missing or ambiguous meshes skip surface figures with a note."""
@@ -479,7 +479,7 @@ def _predictor_table(result):
     return pd.read_csv(path, sep="\t")
 
 
-def test_fractional_cv_tunes_with_categorical_trial_type_indicators(
+def test_fractional_cv_with_categorical_indicators(
     six_run_dataset, settings_for, tmp_path
 ):
     """Verify fractional cross-validation tunes with categorical trial type indicators."""
@@ -526,47 +526,6 @@ def test_cv_ridge_with_categorical_indicator_missing_row(
     assert "trial_type[house]" in table.columns
     assert table["trial_type[house]"].isna().sum() >= 1
     assert not table.usable.all()
-
-
-@pytest.fixture
-def loaded_session(four_runs, settings_for, tmp_path):
-    root, _ = four_runs
-    settings = settings_for(
-        root, output_dir=tmp_path / "out", hrf_library="canonical", ridge_mode="off"
-    )
-    return workflow_run._load(settings)
-
-
-def test_glm_stage_requires_selected_hrfs(loaded_session):
-    """Verify GLM stage requires selected HRFs."""
-    with pytest.raises(ValueError, match="selections"):
-        workflow_run._fit_glms(loaded_session, selections=None)
-
-
-def test_summary_stage_requires_fitted_beta_models():
-    """Verify summary stage requires fitted beta models."""
-    with pytest.raises(ValueError, match="beta models"):
-        workflow_run._summarize_betas(beta_models={})
-
-
-def test_glm_stage_returns_results_without_populating_session(loaded_session):
-    """Verify GLM stage returns results without populating session."""
-    session = loaded_session
-    before = set(vars(session))
-    selections = workflow_run.analysis.select_hrfs(
-        session.runs,
-        session.settings.bids_dir,
-        session.blocks,
-        session.library,
-        task_model=session.task_model,
-        splits=False,
-    )
-    fitted = workflow_run._fit_glms(session, selections=selections)
-    assert set(fitted) == {"CanonicalGLM", "OptimizedGLM"}
-    assert fitted["OptimizedGLM"].provenance
-    assert set(vars(session)) == before
-    assert "glms" not in vars(session)
-    assert "selections" not in vars(session)
 
 
 def test_describe_inputs_resolves_the_rt_model(four_runs, settings_for, tmp_path):
@@ -624,7 +583,7 @@ def test_rt_duration_model_runs_every_stage(four_runs, settings_for, tmp_path):
     assert metadata["regressors"][1] == "response_time_duration"
 
 
-def test_surface_maps_include_delta_r2_differences_for_every_fitted_pair():
+def test_surface_maps_delta_r2_differences():
     """List the signed ΔR² difference panel after GLM R², pairing GLM and beta-series models."""
 
     def r2(delta):

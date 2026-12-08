@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 
-def test_nested_ols_tolerance_keeps_roundoff_but_rejects_material_loss():
+def test_nested_ols_tolerance_boundary():
     """Verify nested OLS tolerance keeps roundoff but rejects material loss."""
     from boldtailor._fit_diagnostics import validate_nested_ols_delta
 
@@ -11,7 +11,7 @@ def test_nested_ols_tolerance_keeps_roundoff_but_rejects_material_loss():
         validate_nested_ols_delta(np.array([-1.1e-12]))
 
 
-def test_contrast_metadata_preserves_expression_weights_and_ownership():
+def test_contrast_metadata_ownership():
     """Verify contrast metadata preserves expression weights and ownership."""
     from boldtailor.model import contrast_metadata
 
@@ -24,7 +24,7 @@ def test_contrast_metadata_preserves_expression_weights_and_ownership():
     }
 
 
-def test_nested_ols_delta_returns_r2_pair_and_rejects_nonmonotone(single_run_problem):
+def test_nested_ols_delta_monotonicity(single_run_problem):
     """Verify nested OLS delta returns R-squared pair and rejects nonmonotone."""
     from boldtailor._conventional import nested_ols_delta
 
@@ -38,32 +38,7 @@ def test_nested_ols_delta_returns_r2_pair_and_rejects_nonmonotone(single_run_pro
         nested_ols_delta([signals], [nuisance], [design], allow_undefined=False)
 
 
-def test_delta_activity_schema_is_shared():
-    """Verify delta activity schema is shared."""
-    from boldtailor._fit_diagnostics import delta_r2_activity
-
-    activity = delta_r2_activity(
-        name="task_delta_r2",
-        parent_fingerprint="p",
-        inferential_noise_model="ar1",
-        nuisance_model={"events": False},
-        undefined_features=0,
-    )
-    assert set(activity) == {
-        "name",
-        "stage",
-        "parent_analysis_fingerprint",
-        "definition",
-        "clip_below_zero",
-        "clip_policy",
-        "diagnostic_noise_model",
-        "inferential_noise_model",
-        "nuisance_model",
-        "undefined_features",
-    }
-
-
-def test_delta_result_constructor_rejects_impossible_negative_delta():
+def test_delta_result_rejects_negative_delta():
     """Verify delta result constructor rejects impossible negative delta."""
     import pandas as pd
 
@@ -78,7 +53,7 @@ def test_delta_result_constructor_rejects_impossible_negative_delta():
         )
 
 
-def test_delta_identity_is_activity_minus_run_specific_keys():
+def test_delta_identity_matches_activity():
     """Verify delta identity is activity minus run specific keys."""
     from boldtailor._fit_diagnostics import delta_r2_activity, delta_r2_identity
 

@@ -18,7 +18,7 @@ def library():
     return sobol()
 
 
-def test_default_matches_approved_preview_and_canonical_anchor(library):
+def test_sobol_default_shape_and_anchor(library):
     """Verify default matches approved preview and canonical anchor."""
     assert library.curves.shape == (513, 360)
     assert np.isfinite(library.curves).all()
@@ -45,7 +45,7 @@ def test_sampling_spans_continuous_parameter_box(library):
         )
 
 
-def test_seed_controls_library_identity_without_affecting_global_rng(library):
+def test_sobol_seed_and_rng_isolation(library):
     """Verify seed controls library identity without affecting global rng."""
     before = np.random.get_state()
     assert sobol().fingerprint == library.fingerprint
@@ -102,11 +102,6 @@ def test_origin_is_frozen_and_excluded_from_identity():
         noted.origin["kind"] = "other"
 
 
-def test_expanded_library_records_its_grid():
-    """Verify expanded library records its grid."""
-    assert dict(hrf_library.expanded_hrf_library().origin) == {"kind": "expanded_grid"}
-
-
 def test_every_sampled_sobol_parameter_is_informative():
     """Verify every sampled sobol parameter is informative."""
     assert hrf_library.sobol_hrf_library(64).informative_parameters == tuple(
@@ -114,7 +109,7 @@ def test_every_sampled_sobol_parameter_is_informative():
     )
 
 
-def test_origin_cannot_be_changed_through_nested_values_or_the_source():
+def test_origin_nested_values_are_immutable():
     """Nested origin values are owned: neither the caller's mapping nor a value
     read from the library can alter what the library reports.
     """

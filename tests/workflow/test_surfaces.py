@@ -65,7 +65,7 @@ def surface_files(tmp_path):
     return tmp_path / "fmriprep", paths
 
 
-def test_discovery_uses_fslr_meshes_and_supports_explicit_paths(surface_files):
+def test_surface_mesh_discovery(surface_files):
     """Verify discovery uses fslr meshes and supports explicit paths."""
     root, paths = surface_files
     native = paths["left"].with_name("sub-07_hemi-L_inflated.surf.gii")
@@ -100,7 +100,7 @@ def test_discovery_accepts_fmriprep_desc_preproc_meshes(surface_files):
     assert surfaces().find_surface_meshes(root, "sub-07") == renamed
 
 
-def test_surface_figure_keeps_signed_shared_scale_and_missing_data(
+def test_surface_figure_signed_shared_scale(
     cortical_axis, surface_files, tmp_path
 ):
     """Verify surface figure keeps signed shared scale and missing data."""
@@ -121,7 +121,7 @@ def test_surface_figure_keeps_signed_shared_scale_and_missing_data(
         plt.close(fig)
 
 
-def test_empty_cortex_renders_without_warnings_and_preserves_negative_r2(
+def test_surface_r2_scale_edge_cases(
     cortical_axis, surface_files
 ):
     """Verify empty cortex renders without warnings and preserves negative R-squared."""
@@ -166,7 +166,7 @@ def test_activation_surface_uses_fixed_t_scale(cortical_axis, surface_files, mag
         plt.close(fig)
 
 
-def test_delta_r2_differences_pairs_models_by_estimator_suffix():
+def test_delta_r2_differences_pairing():
     """Pair canonical with optimized ΔR² per estimator, keep NaN, and drop unpaired models."""
     nan = np.nan
     maps = {
@@ -184,7 +184,7 @@ def test_delta_r2_differences_pairs_models_by_estimator_suffix():
     np.testing.assert_allclose(maps["CanonicalGLM"], [0.1, 0.2, nan, 0.0, 0.3])
 
 
-def test_delta_r2_difference_scale_is_symmetric_and_ignores_volume(
+def test_delta_r2_difference_surface_scale(
     cortical_axis, surface_files
 ):
     """Use a shared ±max|Δ| red–blue scale from cortical values only, with estimator row labels."""
@@ -207,7 +207,7 @@ def test_delta_r2_difference_scale_is_symmetric_and_ignores_volume(
         plt.close(fig)
 
 
-def test_all_nan_delta_r2_difference_falls_back_to_unit_scale(
+def test_all_nan_delta_r2_difference_scale(
     cortical_axis, surface_files
 ):
     """Render an all-NaN difference map on a ±1 scale without warnings."""
@@ -225,7 +225,7 @@ def test_all_nan_delta_r2_difference_falls_back_to_unit_scale(
         plt.close(fig)
 
 
-def test_discovery_prefers_plain_mesh_over_its_desc_preproc_twin(surface_files):
+def test_discovery_prefers_plain_mesh_over_preproc(surface_files):
     """Verify discovery picks the plain fsLR mesh when fMRIPrep also wrote a
     desc-preproc copy beside it, instead of refusing as ambiguous."""
     root, paths = surface_files

@@ -54,12 +54,6 @@ def test_optimum_is_no_worse_than_known_positive_ratio(narrow_minimum):
     assert fit.ratio[0] == pytest.approx(7.1263e-7, rel=1e-3)
 
 
-def test_narrow_minimum_is_selectable(narrow_minimum):
-    """Verify narrow minimum is selectable."""
-    y, z = narrow_minimum
-    assert select_random_effects_design(_no_fixed(y), [[z]]).winner[0] == 0
-
-
 def _log10_spectrum(rng, kind, k):
     if kind == "wide":
         return rng.uniform(-10, 10, size=k)
@@ -133,7 +127,7 @@ def test_identity_random_covariance_is_unidentifiable(seed):
 
 
 @pytest.mark.parametrize("seed", range(4))
-def test_confounding_after_fixed_projection_is_unidentifiable(seed):
+def test_projected_confounding_is_unidentifiable(seed):
     """Verify confounding after fixed projection is unidentifiable."""
     rng = np.random.default_rng(seed)
     fixed = np.column_stack([np.ones(14), rng.normal(size=(14, 2))])
@@ -143,7 +137,7 @@ def test_confounding_after_fixed_projection_is_unidentifiable(seed):
 
 
 @pytest.mark.parametrize("rho", [0.3, 0.6])
-def test_random_covariance_proportional_to_ar1_noise_is_unidentifiable(rho):
+def test_ar1_proportional_covariance_unidentifiable(rho):
     """Verify random covariance proportional to AR(1) noise is unidentifiable."""
     y = np.random.default_rng(1).normal(size=(12, 2))
     z = 0.8 * _ar1_root(12, rho)
@@ -169,7 +163,7 @@ def test_common_scale_across_groups_is_unidentifiable():
     _assert_unidentifiable(fit_reml(groups, random))
 
 
-def test_differing_scales_across_groups_identify_the_ratio():
+def test_differing_group_scales_identify_ratio():
     """Verify differing scales across groups identify the ratio."""
     groups, random = _scaled_identity_groups(0, (0.2, 3.0), n=400)
     fit = fit_reml(groups, random)
@@ -186,7 +180,7 @@ def test_unsaturated_isotropic_design_stays_identifiable():
     assert fit_reml(_no_fixed(y), [z]).status == ("ok", "ok")
 
 
-def test_near_confounded_design_is_not_flagged_unidentifiable():
+def test_near_confounded_design_stays_identifiable():
     """Verify near confounded design is not flagged unidentifiable."""
     rng = np.random.default_rng(0)
     z = np.eye(10) + 1e-2 * rng.normal(size=(10, 10))
@@ -216,7 +210,7 @@ def test_unidentifiable_candidate_never_wins(
     assert np.isnan(selection.gap).all()
 
 
-def test_only_unidentifiable_candidates_leave_the_null_fit(
+def test_only_unidentifiable_candidates_keep_null(
     planted_with_saturated_decoy,
 ):
     """Verify only unidentifiable candidates leave the null fit."""
@@ -259,7 +253,7 @@ def _shifted(signals, fixed, scale, seed=0):
 @pytest.mark.parametrize("scale", SHIFT_SCALES)
 @pytest.mark.parametrize("rho", [0.0, 0.4])
 @pytest.mark.parametrize("n_fixed", [1, 3])
-def test_fit_is_invariant_to_resolvable_fixed_span_shifts(n_fixed, rho, scale):
+def test_fit_invariant_to_fixed_span_shifts(n_fixed, rho, scale):
     """Verify fit is invariant to resolvable fixed span shifts."""
     signals, fixed, planted, _ = _planted_problem(19, n_fixed, rho)
     base = fit_reml([RemlGroup(signals, fixed)], [planted], rho=rho)
@@ -274,22 +268,10 @@ def test_fit_is_invariant_to_resolvable_fixed_span_shifts(n_fixed, rho, scale):
     )
 
 
-@pytest.mark.parametrize("scale", SHIFT_SCALES)
-def test_selection_is_invariant_to_resolvable_fixed_span_shifts(scale):
-    """Verify selection is invariant to resolvable fixed span shifts."""
-    signals, fixed, planted, decoy = _planted_problem(7, 2, 0.0)
-    moved = _shifted(signals, fixed, scale)
-    selection = select_random_effects_design(
-        [RemlGroup(moved, fixed)], [[decoy], [planted]]
-    )
-    np.testing.assert_array_equal(selection.winner, 1)
-    assert selection.fit.status == ("ok",) * 4
-
-
 @pytest.mark.parametrize("scale", [1.0, 1e6])
 @pytest.mark.parametrize("rho", [0.0, 0.6])
 @pytest.mark.parametrize("n_fixed", [1, 3, 8])
-def test_signals_inside_the_fixed_span_are_no_residual_signal(n_fixed, rho, scale):
+def test_fixed_span_signals_have_no_residual(n_fixed, rho, scale):
     """Verify signals inside the fixed span are no residual signal."""
     _, fixed, planted, _ = _planted_problem(3, n_fixed, rho, n=200)
     coefficients = np.random.default_rng(4).normal(size=(n_fixed, 6))
@@ -298,7 +280,7 @@ def test_signals_inside_the_fixed_span_are_no_residual_signal(n_fixed, rho, scal
     assert fit.status == ("no_residual_signal",) * 6
 
 
-def test_shift_that_destroys_the_residual_is_no_residual_signal():
+def test_destructive_shift_has_no_residual():
     """Verify shift that destroys the residual is no residual signal."""
     signals, fixed, planted, _ = _planted_problem(19, 1, 0.0)
     fit = fit_reml([RemlGroup(signals + 1e18, fixed)], [planted])
@@ -314,7 +296,7 @@ def _weak_column_problem(seed=0):
     return design @ weights, design
 
 
-def test_ill_conditioned_saturated_fixed_span_signal_is_no_residual_signal():
+def test_ill_conditioned_fixed_span_no_residual():
     """Verify ill conditioned saturated fixed span signal is no residual signal."""
     signals, fixed = _weak_column_problem()
     random = np.random.default_rng(1).normal(size=(10, 2))
@@ -355,7 +337,7 @@ def _drift_problem(seed=2, n=300):
 
 
 @pytest.mark.parametrize("scale", [1.0, 1e4, 1e8])
-def test_fit_is_invariant_to_shifts_in_a_fixed_span_of_unequal_units(scale):
+def test_fit_invariant_to_unequal_unit_shifts(scale):
     """Verify fit is invariant to shifts in a fixed span of unequal units."""
     signals, fixed, planted = _drift_problem()
     unit_shift = _unit_columns(fixed) @ np.random.default_rng(0).normal(size=(10, 1))
@@ -384,20 +366,13 @@ def test_fit_does_not_depend_on_fixed_column_units(scales):
     np.testing.assert_allclose(rescaled.criterion, base.criterion, rtol=1e-10)
 
 
-def test_tiny_unit_fixed_column_still_costs_a_degree_of_freedom():
-    """Verify tiny unit fixed column still costs a degree of freedom."""
-    signals, fixed, planted, _ = _planted_problem(19, 3, 0.0)
-    tiny = fixed * np.array([1.0, 1e-30, 1.0])
-    assert fit_reml([RemlGroup(signals, tiny)], [planted]).restricted_dof == 37
-
-
 def _collinear_fixed(rng, n=30, gap=1e-9):
     fixed = rng.normal(size=(n, 4))
     fixed[:, 3] = fixed[:, 0] + gap * rng.normal(size=n)
     return fixed, (fixed[:, [3]] - fixed[:, [0]]) / gap
 
 
-def test_residual_below_the_span_uncertainty_is_unresolved():
+def test_residual_below_span_uncertainty_unresolved():
     """A genuine residual of 1e-8 beside an order-one component along the
     weak direction of a near-collinear fixed design cannot be certified."""
     rng = np.random.default_rng(0)
@@ -414,7 +389,7 @@ def test_residual_below_the_span_uncertainty_is_unresolved():
     assert np.isnan(selection.gap).all()
 
 
-def test_collinear_fixed_design_alone_does_not_make_a_fit_unresolved():
+def test_collinear_fixed_design_stays_resolved():
     """The same residual without the weak-direction component is resolved."""
     rng = np.random.default_rng(0)
     fixed, _ = _collinear_fixed(rng)

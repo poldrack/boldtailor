@@ -15,7 +15,7 @@ from boldtailor.hrf_library import (
 )
 
 
-def test_glmsingle_curves_are_the_published_library_at_unit_peak():
+def test_glmsingle_curves_shape_and_peaks():
     """Verify GLMsingle curves are the published library at unit peak."""
     curves = glmsingle_hrf_curves()
     assert curves.shape == (GLMSINGLE_HRF_COUNT, 501) and GLMSINGLE_HRF_COUNT == 20
@@ -27,7 +27,7 @@ def test_glmsingle_curves_are_the_published_library_at_unit_peak():
     assert peaks.min() == pytest.approx(2.7) and peaks.max() == pytest.approx(5.7)
 
 
-def test_glmsingle_candidate_kernel_is_the_curve_resampled_to_the_design_grid():
+def test_glmsingle_kernel_resampling():
     """Verify GLMsingle candidate kernel is the curve resampled to the design grid."""
     candidate = HrfCandidate(3, "glmsingle", (7,))
     np.testing.assert_array_equal(candidate.kernel(0.1, 1), glmsingle_hrf_curves()[6])
@@ -43,13 +43,13 @@ def test_glmsingle_candidate_kernel_is_the_curve_resampled_to_the_design_grid():
 
 
 @pytest.mark.parametrize("parameters", [(0,), (21,), (1.5,), (1, 2), ()])
-def test_glmsingle_candidate_requires_a_valid_library_index(parameters):
+def test_glmsingle_candidate_rejects_invalid_index(parameters):
     """Verify GLMsingle candidate requires a valid library index."""
     with pytest.raises(ValueError, match="GLMsingle"):
         HrfCandidate(1, "glmsingle", parameters)
 
 
-def test_glmsingle_library_is_canonical_plus_twenty_empirical_kernels():
+def test_glmsingle_library_composition():
     """Verify GLMsingle library is canonical plus twenty empirical kernels."""
     library = glmsingle_hrf_library()
     assert len(library.candidates) == 21
@@ -65,7 +65,7 @@ def test_glmsingle_library_is_canonical_plus_twenty_empirical_kernels():
     assert table.peak_time[1:].between(2.7, 5.7).all()
 
 
-def test_timing_table_measures_empirical_kernels_and_leaves_gammas_blank():
+def test_timing_table_empirical_kernels():
     """Verify timing table measures empirical kernels and leaves gammas blank."""
     table = glmsingle_hrf_library().timing_table
     assert (
@@ -94,7 +94,7 @@ def test_bound_diagnostics_ignore_empirical_kernels():
     assert flags[1:3].any() and not flags[3:].any() and not flags[0].any()
 
 
-def test_default_library_is_timing_samples_plus_glmsingle_plus_canonical():
+def test_default_library_composition():
     """Verify default library is timing samples plus GLMsingle plus canonical."""
     library = default_hrf_library()
     timing = timing_hrf_library()
@@ -111,7 +111,7 @@ def test_default_library_is_timing_samples_plus_glmsingle_plus_canonical():
     assert default_hrf_library(n_samples=16, seed=1).fingerprint != library.fingerprint
 
 
-def test_library_rebuilds_exactly_from_its_parameter_table():
+def test_library_from_table_roundtrip():
     """Verify library rebuilds exactly from its parameter table."""
     for library in (default_hrf_library(n_samples=8), glmsingle_hrf_library()):
         rebuilt = HrfLibrary.from_table(library.parameter_table)
@@ -121,7 +121,7 @@ def test_library_rebuilds_exactly_from_its_parameter_table():
     assert HrfLibrary.from_table(plain.parameter_table).fingerprint == plain.fingerprint
 
 
-def test_default_library_is_shared_however_its_defaults_are_spelled():
+def test_default_library_cache_canonicalization():
     """Positional, keyword and omitted default arguments name one cached library."""
     library = default_hrf_library()
     assert default_hrf_library(512) is library

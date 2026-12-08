@@ -32,7 +32,7 @@ def test_common_finite_mask_and_negative_scores():
     assert result.ridge_alpha == 0.0
 
 
-def test_anatomical_mask_and_sort_preserve_candidate_identity():
+def test_masked_selection_sorts_candidates():
     """Verify anatomical mask and sort preserve candidate identity."""
     result = select(
         [[0.8, 0.8, 0.8], [0.9, 0, 0]], [10.0, 0.1], feature_mask=[True, False, False]

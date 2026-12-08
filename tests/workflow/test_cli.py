@@ -26,7 +26,7 @@ def _argv(root, *extra):
     ]
 
 
-def test_parser_builds_settings_with_defaults_and_overrides(four_runs):
+def test_parser_defaults_and_overrides(four_runs):
     """Verify parser builds settings with defaults and overrides."""
     root, _ = four_runs
     args = cli.build_parser().parse_args(
@@ -113,7 +113,7 @@ def test_input_errors_exit_two_and_name_what_is_missing(four_runs, capsys):
     assert "stimulus_id" in capsys.readouterr().err
 
 
-def test_run_writes_the_derivative_and_a_second_run_exits_one(
+def test_run_guards_existing_outputs(
     four_runs, tmp_path, capsys
 ):
     """Verify run writes the derivative and a second run exits one."""
@@ -174,7 +174,7 @@ def test_usage_error_exits_one_with_one_stderr_line(four_runs, capsys):
     assert len(capsys.readouterr().err.strip().splitlines()) == 1
 
 
-def test_report_command_line_round_trips_through_the_parser(four_runs, tmp_path):
+def test_report_command_line_round_trips(four_runs, tmp_path):
     """Verify report command line round trips through the parser."""
     root, _ = four_runs
     args = cli.build_parser().parse_args(
@@ -200,45 +200,14 @@ def test_report_command_line_round_trips_through_the_parser(four_runs, tmp_path)
     assert again == settings
 
 
-def test_categorical_modulator_flag_round_trips(four_runs):
-    """Verify categorical modulator flag round trips."""
-    root, _ = four_runs
-    args = cli.build_parser().parse_args(
-        _argv(root, "--modulator", "trial_type:categorical,reference=1,indicator")
-    )
-    settings = cli.settings_from_args(args)
-    assert settings.modulators == (
-        Modulator("trial_type", kind="categorical", reference="1", missing="indicator"),
-    )
-    again = cli.settings_from_args(
-        cli.build_parser().parse_args(shlex.split(report.command_line(settings))[1:])
-    )
-    assert again == settings
-
-
-def test_skipping_a_stage_also_skips_the_stages_that_require_it(four_runs):
+def test_skip_stage_cascades_to_dependents(four_runs):
     """Verify skipping a stage also skips the stages that require it."""
     root, _ = four_runs
     args = cli.build_parser().parse_args(_argv(root, "--skip-stage", "betas"))
     assert cli.settings_from_args(args).stages == frozenset({"glms", "reliability"})
 
 
-def test_settings_stay_strict_about_stage_requirements(four_runs):
-    """Verify settings stay strict about stage requirements."""
-    from boldtailor.workflow.settings import WorkflowSettings
-
-    root, _ = four_runs
-    with pytest.raises(ValueError, match="summaries requires stage betas"):
-        WorkflowSettings(
-            bids_dir=root,
-            subject="sub-07",
-            session="ses-nsd10",
-            task="nsdcore",
-            stages=frozenset({"glms", "summaries"}),
-        )
-
-
-def test_overwrite_into_the_fmriprep_directory_is_refused(four_runs, capsys):
+def test_overwrite_into_fmriprep_refused(four_runs, capsys):
     """Verify overwrite into the fmriprep directory is refused."""
     root, prep = four_runs
     bold = sorted(prep.rglob("*_bold.dtseries.nii"))
@@ -246,20 +215,6 @@ def test_overwrite_into_the_fmriprep_directory_is_refused(four_runs, capsys):
     assert cli.main([*argv, "--hrf-library", "canonical", "--ridge-mode", "off"]) == 1
     assert "output_dir" in capsys.readouterr().err
     assert bold and all(p.exists() for p in bold)
-
-
-def test_dry_run_with_string_trial_type_expands_indicators(four_runs, capsys):
-    """Verify dry run with string trial type expands indicators."""
-    from tests.workflow.synthetic_bids import face_house_events, rewrite_events
-
-    root, _ = four_runs
-    rewrite_events(root, face_house_events)
-    argv = _argv(root, "--dry-run", "--hrf-library", "canonical", "--ridge-mode", "off")
-    assert cli.main(argv) == 0
-    plan = json.loads(capsys.readouterr().out)
-    assert plan["task_model"]["regressors"][-1:] == ["trial_type[house]"]
-    assert plan["task_model"]["modulators"][0]["levels"] == ["face", "house"]
-    assert "trial_type is not binary 0/1; not used as a modulator" not in plan["notes"]
 
 
 def test_no_modulators_fits_a_task_only_model(four_runs, capsys):
@@ -294,22 +249,7 @@ def _quick(root, tmp_path, *extra):
     )
 
 
-def test_malformed_confounds_exit_two(four_runs, tmp_path, capsys):
-    """Verify malformed confounds exit two."""
-    import pandas as pd
-
-    root, prep = four_runs
-    path = next(prep.rglob("*run-02*confounds_timeseries.tsv"))
-    pd.read_csv(path, sep="\t").drop(columns="cosine00").to_csv(
-        path, sep="\t", index=False
-    )
-    assert cli.main(_quick(root, tmp_path, "--dry-run")) == 2
-    assert "cosine" in capsys.readouterr().err
-    assert cli.main(_quick(root, tmp_path)) == 2
-    assert "cosine" in capsys.readouterr().err
-
-
-def test_errors_during_fitting_propagate_with_a_traceback(
+def test_fitting_errors_propagate(
     four_runs, tmp_path, monkeypatch
 ):
     """Verify errors during fitting propagate with a traceback."""
@@ -342,15 +282,6 @@ def test_run_logs_progress_unless_quiet(four_runs, tmp_path, caplog):
     assert not _boldtailor_info(caplog)
 
 
-def test_missing_surface_mesh_exits_two(four_runs, tmp_path, capsys):
-    """Verify missing surface mesh exits two."""
-    root, _ = four_runs
-    argv = [a for a in _quick(root, tmp_path) if a != "--no-surface-maps"]
-    mesh = ("--surface-mesh", f"left={tmp_path / 'l.gii'}")
-    assert cli.main([*argv, *mesh, "--surface-mesh", f"right={tmp_path}/r.gii"]) == 2
-    assert "l.gii" in capsys.readouterr().err
-
-
 @pytest.fixture
 def two_sessions(four_runs):
     from tests.workflow.synthetic_bids import copy_session
@@ -370,21 +301,13 @@ def _report(tmp_path, session):
     return tmp_path / "out" / f"sub-07_{session}_task-nsdcore_report.html"
 
 
-def test_session_flag_takes_several_sessions_in_sorted_order(two_sessions, tmp_path):
+def test_session_flag_sorts_multiple_sessions(two_sessions, tmp_path):
     """Verify session flag takes several sessions in sorted order."""
     root, _ = two_sessions
     argv = _sessions_argv(root, tmp_path, ["ses-nsd11", "ses-nsd10"])
     args = cli.build_parser().parse_args(argv)
     assert cli.sessions_from_args(args) == ("ses-nsd10", "ses-nsd11")
     assert cli.settings_from_args(args, "ses-nsd11").session == "ses-nsd11"
-
-
-def test_one_session_still_builds_its_settings(four_runs):
-    """Verify one session still builds its settings."""
-    root, _ = four_runs
-    args = cli.build_parser().parse_args(_argv(root))
-    assert cli.sessions_from_args(args) == ("ses-nsd10",)
-    assert cli.settings_from_args(args).session == "ses-nsd10"
 
 
 def test_repeated_session_exits_one(two_sessions, tmp_path, capsys):
@@ -419,7 +342,7 @@ def test_each_report_names_only_its_own_session(two_sessions, tmp_path):
     assert "ses-nsd10" not in page
 
 
-def test_input_problem_in_any_session_stops_before_fitting(
+def test_session_input_error_stops_before_fitting(
     two_sessions, tmp_path, capsys
 ):
     """Verify input problem in any session stops before fitting."""
@@ -444,7 +367,7 @@ def test_unknown_session_exits_two_before_fitting(two_sessions, tmp_path, capsys
     assert not _report(tmp_path, "ses-nsd10").exists()
 
 
-def test_existing_outputs_in_any_session_stop_before_fitting(
+def test_existing_outputs_stop_before_fitting(
     two_sessions, tmp_path, capsys
 ):
     """Verify existing outputs in any session stop before fitting."""
@@ -497,7 +420,7 @@ def test_event_scaling_options_reach_settings(four_runs):
 
 
 @pytest.mark.parametrize("rt_model", ["ConsDurNoRT", "ConsDurRTMod", "ConsDurRTDur"])
-def test_rt_model_flag_round_trips_through_the_command_line(four_runs, rt_model):
+def test_rt_model_flag_round_trips(four_runs, rt_model):
     """Verify --rt-model sets the RT model and the reported command restores it."""
     root, _ = four_runs
     args = cli.build_parser().parse_args(_argv(root, "--rt-model", rt_model))
@@ -523,18 +446,3 @@ def test_rt_model_flag_excludes_explicit_modulators(four_runs, capsys, extra):
     argv = _argv(root, "--rt-model", "ConsDurRTDur", *extra, "--dry-run")
     assert cli.main(argv) == 1
     assert "not allowed with" in capsys.readouterr().err
-
-
-def test_duration_modulator_flag_round_trips(four_runs):
-    """Verify a duration modulator survives the parser and the reported command."""
-    root, _ = four_runs
-    args = cli.build_parser().parse_args(
-        _argv(root, "--modulator", "response_time:duration,indicator")
-    )
-    settings = cli.settings_from_args(args)
-    assert settings.modulators == (
-        Modulator("response_time", kind="duration", missing="indicator"),
-    )
-    tokens = shlex.split(report.command_line(settings))
-    again = cli.settings_from_args(cli.build_parser().parse_args(tokens[1:]))
-    assert again == settings

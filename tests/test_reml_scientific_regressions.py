@@ -21,7 +21,7 @@ def _diagonal_criterion(signal, random, ratio):
     return len(signal) * np.log(quadratic / len(signal)) + np.log(diagonal).sum()
 
 
-def test_full_restricted_random_rank_has_no_orthogonal_remainder(saturated_diagonal):
+def test_full_rank_random_has_no_remainder(saturated_diagonal):
     """Verify full restricted random rank has no orthogonal remainder."""
     signal, fixed, random = saturated_diagonal
     terms = reml_terms(project_fixed(signal, fixed), random)
@@ -29,7 +29,7 @@ def test_full_restricted_random_rank_has_no_orthogonal_remainder(saturated_diago
     np.testing.assert_array_equal(terms.residual_ss, 0.0)
 
 
-def test_fit_matches_its_covariance_and_a_better_feasible_point(saturated_diagonal):
+def test_saturated_fit_matches_direct_criterion(saturated_diagonal):
     """Verify fit matches its covariance and a better feasible point."""
     signal, fixed, random = saturated_diagonal
     fit = fit_reml([RemlGroup(signal, fixed)], [random])
@@ -63,7 +63,7 @@ def test_small_positive_orthogonal_noise_is_preserved(saturated_diagonal):
     assert fit.criterion[0] <= feasible + 1e-8
 
 
-def test_flat_ar1_moment_curve_does_not_produce_a_rho_estimate():
+def test_flat_ar1_moment_curve_yields_nan_rho():
     """Verify flat AR(1) moment curve does not produce a rho estimate."""
     eye = np.eye(10)
     reference = prepare_reference(eye[:, 1:])

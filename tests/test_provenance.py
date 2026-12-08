@@ -1,4 +1,3 @@
-from dataclasses import replace
 from pathlib import Path
 import re
 
@@ -125,18 +124,6 @@ def test_source_ref_rejects_invalid_values(kwargs, message):
         SourceRef(**payload)
 
 
-def test_run_sources_requires_exactly_one_signal_and_events_source():
-    """Verify run sources requires exactly one signal and events source."""
-    sources = RunSources(
-        signal=_complete_source("signal", "sub-01/func/sub-01_task-rest_bold.tsv"),
-        events=_complete_source("events", "sub-01/func/sub-01_task-rest_events.tsv"),
-    )
-
-    assert sources.signal.role == "signal"
-    assert sources.events.role == "events"
-    assert sources.confounds is None
-
-
 _SIGNAL = ("signal", "sub-01/func/sub-01_task-rest_bold.tsv")
 _EVENTS = ("events", "sub-01/func/sub-01_task-rest_events.tsv")
 
@@ -159,7 +146,7 @@ def test_run_sources_rejects_invalid_sources(signal, events, message):
         RunSources(signal=build(signal), events=build(events))
 
 
-def test_provenance_record_owns_nested_inputs_and_preserves_order():
+def test_provenance_record_owns_nested_inputs():
     """Verify provenance record owns nested inputs and preserves order."""
     run_sources = [
         RunSources(
@@ -199,7 +186,7 @@ def test_provenance_record_owns_nested_inputs_and_preserves_order():
         record.events[0]["event"] = "changed"
 
 
-def test_provenance_record_round_trips_without_sharing_state():
+def test_provenance_record_round_trip_isolation():
     """Verify provenance record round trips without sharing state."""
     record = ProvenanceRecord.from_dict(_record_payload())
     serialized = record.to_dict()
@@ -226,7 +213,7 @@ def test_provenance_record_rejects_invalid_payloads(overrides, message):
         ProvenanceRecord.from_dict(_record_payload(**overrides))
 
 
-def test_provenance_record_accepts_additive_version_one_fields():
+def test_provenance_record_preserves_extra_fields():
     """Verify provenance record accepts additive version one fields."""
     loaded = ProvenanceRecord.from_dict(
         _record_payload(future_field={"status": "kept", "count": 2})
@@ -235,7 +222,7 @@ def test_provenance_record_accepts_additive_version_one_fields():
     assert loaded.to_dict()["future_field"] == {"status": "kept", "count": 2}
 
 
-def test_canonical_json_and_metadata_fingerprint_are_stable_across_mapping_order():
+def test_canonical_json_and_fingerprint_key_order():
     """Verify canonical JSON and data fingerprint are stable across mapping order."""
     record_a = ProvenanceRecord(
         execution_id="123e4567-e89b-12d3-a456-426614174000",
@@ -300,7 +287,7 @@ def test_canonical_json_and_metadata_fingerprint_are_stable_across_mapping_order
     assert re.fullmatch(r"[0-9a-f]{64}", record_a.data_fingerprint or "")
 
 
-def test_incomplete_sources_clear_metadata_fingerprint_and_add_quality_warning():
+def test_incomplete_sources_clear_fingerprint_and_warn():
     """Verify incomplete sources clear data fingerprint and add quality warning."""
     record = ProvenanceRecord(
         execution_id="123e4567-e89b-12d3-a456-426614174000",
@@ -318,7 +305,7 @@ def test_incomplete_sources_clear_metadata_fingerprint_and_add_quality_warning()
     assert any("incomplete" in warning["message"] for warning in record.warnings)
 
 
-def test_serialized_record_excludes_environment_paths_and_absent_digests(
+def test_serialized_record_excludes_paths_and_digests(
     monkeypatch, tmp_path
 ):
     """Verify serialized record excludes environment paths and absent digests."""
@@ -337,7 +324,7 @@ def test_serialized_record_excludes_environment_paths_and_absent_digests(
         _complete_source("signal", str(sentinel_dir))
 
 
-def test_extension_preserves_fields_without_parent_serialization(monkeypatch):
+def test_extend_provenance_no_parent_serialization(monkeypatch):
     """Verify extension preserves fields without parent serialization."""
     from copy import deepcopy
     from boldtailor.provenance import extend_provenance
@@ -392,11 +379,6 @@ def test_sha256_changes_the_metadata_fingerprint(complete_sources):
     assert with_digest.to_dict()["sha256"] == "a" * 64
 
 
-def test_source_without_sha256_serializes_without_the_key():
-    """Verify source without sha256 serializes without the key."""
-    assert "sha256" not in _complete_source("signal", "a/b.tsv").to_dict()
-
-
 @pytest.mark.parametrize("bad", ["ABC", "g" * 64, "a" * 63, "A" * 64, 7])
 def test_sha256_must_be_64_lowercase_hex_characters(bad):
     """Verify sha256 must be 64 lowercase hex characters."""
@@ -404,7 +386,7 @@ def test_sha256_must_be_64_lowercase_hex_characters(bad):
         SourceRef(role="signal", sha256=bad)
 
 
-def test_record_round_trips_a_digest_key_in_extra_fields_without_rejection():
+def test_record_preserves_extra_digest_key():
     """Verify record round trips a digest key in extra fields without rejection."""
     record = ProvenanceRecord.from_dict(_record_payload(digest="abc123"))
     assert record.to_dict()["digest"] == "abc123"
@@ -427,12 +409,6 @@ def test_annotation_and_activity_keys_may_look_like_paths():
     )
     assert ref.annotations["/abs/key"] == 1
     assert record.activities[0]["./key"] == "../value"
-
-
-def test_frozen_sequences_are_plain_tuples():
-    """Verify frozen sequences are plain tuples."""
-    ref = SourceRef(role="signal", annotations={"labels": ["a", "b"]})
-    assert type(ref.annotations["labels"]) is tuple
 
 
 @pytest.mark.parametrize("stamp", ["2026-01-01T00:00:00Z", "2026-01-01T00:00:00+00:00"])

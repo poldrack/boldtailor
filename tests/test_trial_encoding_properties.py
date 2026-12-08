@@ -30,7 +30,7 @@ def _encoding_problem(seed, n_runs=4):
         min_value=0.1, max_value=50.0, allow_nan=False, allow_infinity=False
     ),
 )
-def test_within_run_encoding_is_invariant_to_run_shifts_and_predictor_scaling(
+def test_within_run_encoding_invariants(
     seed, p_scale
 ):
     """Verify within-run encoding slopes and R2 are invariant to per-run shifts and predictor scaling."""
@@ -73,7 +73,7 @@ def test_within_run_encoding_is_invariant_to_run_shifts_and_predictor_scaling(
 
 @settings(max_examples=20, deadline=None)
 @given(seed=st.integers(0, 10_000))
-def test_within_run_encoding_matches_dummy_variable_ols_with_unbalanced_missing_trials(
+def test_within_run_encoding_matches_dummy_ols(
     seed,
 ):
     """Verify within-run encoding slopes match explicit run-dummy OLS across unbalanced runs and NaNs."""

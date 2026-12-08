@@ -13,7 +13,7 @@ def _structured_records(caplog) -> list[dict[str, object]]:
     return [json.loads(record.getMessage()) for record in caplog.records]
 
 
-def test_bind_context_nests_optional_ids_and_resets_after_success(caplog):
+def test_bind_context_nesting_and_reset(caplog):
     """Verify bind context nests optional ids and resets after success."""
     caplog.set_level(logging.INFO, logger="boldtailor")
 
@@ -53,7 +53,7 @@ def test_bind_context_nests_optional_ids_and_resets_after_success(caplog):
     assert records[4].get("execution_id") is None
 
 
-def test_from_arrays_logs_structured_records_without_mutating_loggers(
+def test_from_arrays_logs_without_mutating_loggers(
     caplog, monkeypatch, tmp_path, complete_sources
 ):
     """Verify from arrays logs structured records without mutating loggers."""
@@ -114,7 +114,7 @@ def test_from_arrays_logs_structured_records_without_mutating_loggers(
     assert "sentinel-cwd-boldtailor-secret" not in combined
 
 
-def test_from_arrays_logs_failure_and_resets_context_after_exception(
+def test_from_arrays_failure_logs_and_resets_context(
     caplog, complete_sources
 ):
     """Verify from arrays logs failure and resets context after exception."""
@@ -186,7 +186,7 @@ def test_failure_logging_does_not_stringify_exceptions(caplog):
 @pytest.mark.parametrize(
     "field", ["execution_id", "data_fingerprint", "analysis_fingerprint", "run_index"]
 )
-def test_explicit_none_clears_one_context_field_and_restores_parent(field):
+def test_explicit_none_clears_context_field(field):
     """Verify explicit none clears one context field and restores parent."""
     parent = dict(
         execution_id="execution",

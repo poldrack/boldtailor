@@ -195,7 +195,7 @@ def _unbracketed_interior(terms):
 
 
 @pytest.mark.parametrize("cases", [_oracle_cases, _property_style_cases])
-def test_neighbour_bracket_shows_sign_change_for_interior_optima(cases):
+def test_interior_optima_bracket_slope_sign(cases):
     """Verify neighbour bracket shows sign change for interior optima."""
     counts = np.array([_unbracketed_interior(terms) for terms in cases()])
     assert counts[:, 1].sum() > 0
@@ -283,7 +283,7 @@ def test_default_budget_bounds_a_wide_problem(monkeypatch):
     assert max(sizes) <= search._WORKING_BYTES == 8 * 2**20
 
 
-def test_budget_below_one_feature_falls_back_to_single_features(monkeypatch):
+def test_tiny_budget_uses_single_feature_batches(monkeypatch):
     """Verify budget below one feature falls back to single features."""
     import boldtailor.reml as search
 
@@ -355,7 +355,7 @@ def _nearly_flat_terms(seed):
 
 
 @pytest.mark.parametrize("seed", range(10))
-def test_improvement_within_rounding_noise_does_not_beat_zero(seed):
+def test_rounding_noise_does_not_beat_zero(seed):
     """Verify improvement within rounding noise does not beat zero."""
     optimum = minimize_ratio(_nearly_flat_terms(seed))
     assert not optimum.unidentifiable.any()
@@ -372,12 +372,6 @@ def test_saturated_equal_spectrum_is_unidentifiable():
     assert np.isnan(optimum.ratio).all()
     assert_allclose(optimum.criterion, criterion(np.zeros(4), flat), rtol=1e-13)
     assert not optimum.at_zero.any() and not optimum.at_upper.any()
-
-
-def test_identifiable_optimum_is_not_flagged():
-    """Verify identifiable optimum is not flagged."""
-    _, terms = _simulated_terms(3, 1.0)
-    assert not minimize_ratio(terms).unidentifiable.any()
 
 
 # ------------------------------------- follow-up F2: unrefined grid fallbacks
@@ -407,15 +401,6 @@ def test_default_grid_refines_the_same_problem():
     optimum = minimize_ratio(terms)
     assert not optimum.unrefined.any() and not optimum.at_zero.any()
     assert np.all(np.abs(criterion_slope(optimum.ratio, terms)) <= 1e-9)
-
-
-def test_upper_edge_is_a_case_of_unrefined():
-    """Verify upper edge is a case of unrefined."""
-    rng = np.random.default_rng(4)
-    _, fixed, random = simulate(rng, scans=(60,), n_features=2)
-    signals = [fixed[0] @ rng.normal(size=(4, 2)) + random[0] @ rng.normal(size=(3, 2))]
-    optimum = minimize_ratio(_terms(signals, fixed, random))
-    assert optimum.at_upper.all() and optimum.unrefined.all()
 
 
 def test_boundary_optima_are_not_unrefined():

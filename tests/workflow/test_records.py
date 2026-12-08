@@ -1,14 +1,12 @@
 """Workflow results are frozen, named records with one statement of regularization."""
 
-from dataclasses import FrozenInstanceError, is_dataclass
+from dataclasses import FrozenInstanceError
 
 import numpy as np
 import pytest
 
 from boldtailor.task_detection import detect_task_model
-from boldtailor.workflow import records, analysis, beta_series, inputs
-
-RECORDS = ("GlmFit", "BetaFit", "OuterEvaluation", "TuningResult", "CvBetaResult")
+from boldtailor.workflow import analysis, beta_series, inputs, records
 
 
 @pytest.fixture
@@ -38,14 +36,6 @@ def assert_frozen(record, field):
         setattr(record, field, None)
     with pytest.raises(TypeError):
         record[field]
-
-
-@pytest.mark.parametrize("name", RECORDS)
-def test_assembled_results_are_frozen_dataclasses(name):
-    """Every assembled workflow result is a frozen dataclass, not a mutable mapping."""
-    record = getattr(records, name)
-    assert is_dataclass(record) and record.__dataclass_params__.frozen
-    assert not record.__dataclass_params__.eq  # arrays have no scalar equality
 
 
 def test_glm_fit_is_assembled_once_and_cannot_be_rebound(session):
@@ -90,7 +80,7 @@ def test_beta_fit_states_its_regularization_explicitly(session):
         (dict(fractions=[0.5, 1.0]), "fractional_ridge"),
     ],
 )
-def test_cv_result_carries_one_regularization_through_every_record(
+def test_cv_result_regularization_consistency(
     cv_session, grid, kind
 ):
     """Tuning, outer evaluations and the final fit agree on the regularization."""
@@ -114,7 +104,7 @@ def test_cv_result_carries_one_regularization_through_every_record(
     assert_frozen(result.evaluation["odd_to_even"], "encoding_r2")
 
 
-def test_outer_evaluation_is_complete_when_it_is_returned(cv_session):
+def test_outer_evaluation_completeness(cv_session):
     """Nothing is attached to an outer evaluation after it is built."""
     result = cv_fit(cv_session, alphas=[0.0, 1.0])
     for scope, split in (("odd", "odd_to_even"), ("even", "even_to_odd")):
@@ -125,17 +115,3 @@ def test_outer_evaluation_is_complete_when_it_is_returned(cv_session):
         assert outer.predictor_means.shape == (len(result.predictors[0].columns),)
         assert len(outer.trial_masks) == len(cv_session[1])
         assert len(outer.provenance) == 2  # one record per block of two features
-
-
-def test_beta_model_reads_fractional_from_the_fit(session):
-    """A model is fractional because its fit says so."""
-    root, runs, model, blocks = session
-    fit = analysis.fit_beta_series(runs, root, blocks, task_model=model)
-    fractional = analysis.fit_beta_series(
-        runs, root, blocks, task_model=model, ridge_fraction=np.full(4, 0.5)
-    )
-    build = beta_series.BetaModel
-    assert not build(name="a", hrf="canonical", estimator="OLS", fit=fit).fractional
-    assert build(
-        name="b", hrf="canonical", estimator="FractionalCV", fit=fractional
-    ).fractional

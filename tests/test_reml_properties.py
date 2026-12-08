@@ -161,7 +161,7 @@ def test_adding_fixed_span_to_signals_changes_nothing(params):
 
 @PROPERTY_SETTINGS
 @given(parameters())
-def test_appending_random_column_inside_fixed_span_changes_nothing(params):
+def test_random_column_in_fixed_span_invariant(params):
     """Verify appending random column inside fixed span changes nothing."""
     signals, fixed, random, rng = _simulated(params)
     widened = [

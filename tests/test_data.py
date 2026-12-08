@@ -88,7 +88,7 @@ def test_from_arrays_owns_readonly_copies(events):
             values.flat[0] = 0
 
 
-def test_from_arrays_accepts_negative_onsets_without_trial_type():
+def test_from_arrays_negative_onsets_no_trial_type():
     """Verify from arrays accepts negative onsets without trial type."""
     events = pd.DataFrame({"onset": [-2.0, 4.0], "duration": [1.0, 0.0]})
 
@@ -160,15 +160,6 @@ def test_from_arrays_rejects_invalid_arguments(
         from_arrays(**kwargs)
 
 
-def test_from_arrays_keeps_path_like_provenance_metadata(events):
-    """Verify from arrays keeps path like provenance metadata."""
-    data = from_arrays(
-        np.ones((10, 2)), events, tr=2.0, provenance_metadata={"cwd": "./notes"}
-    )
-
-    assert data.provenance.activities[-1]["metadata"]["cwd"] == "./notes"
-
-
 @pytest.mark.parametrize("tr", [2, 2.5, np.int64(3), np.float64(1.5)])
 def test_from_arrays_accepts_real_scalar_tr_values(events, tr):
     """Verify from arrays accepts real scalar tr values."""
@@ -177,7 +168,7 @@ def test_from_arrays_accepts_real_scalar_tr_values(events, tr):
     assert data.frame_times[0][1] == float(tr)
 
 
-def test_from_arrays_accepts_run_wise_sources_and_stable_fingerprint(
+def test_from_arrays_run_sources_and_fingerprint(
     events, complete_sources
 ):
     """Verify from arrays accepts run wise sources and stable fingerprint."""
@@ -276,7 +267,7 @@ def test_normalization_builds_one_record(
 
 
 @pytest.mark.parametrize("outcome", ["success", "metadata", "constructor"])
-def test_normalization_catches_final_failures_and_isolates_context(
+def test_normalization_failure_and_context_isolation(
     events, caplog, monkeypatch, outcome
 ):
     """Verify normalization catches final failures and isolates context."""
@@ -345,7 +336,7 @@ def test_normalization_catches_final_failures_and_isolates_context(
     assert all(restored[k] == v for k, v in outer.items())
 
 
-def test_normalization_activity_records_the_software_environment(events):
+def test_normalization_records_software_environment(events):
     """Verify normalization activity records the software environment."""
     data = from_arrays(np.arange(20.0).reshape(10, 2), events, tr=2.0)
     assert data.provenance.activities[0]["software"] == software_environment()

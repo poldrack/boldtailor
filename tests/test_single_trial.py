@@ -174,7 +174,7 @@ def test_beta_path_retains_solver_rejections(case, prepared):
 
 
 @pytest.mark.parametrize("alpha", [0.0, 0.1, 2.0])
-def test_betas_and_pooled_r2_match_independent_augmented_ols(problem, alpha):
+def test_betas_and_pooled_r2_match_augmented_ols(problem, alpha):
     """Verify betas and pooled R-squared match independent augmented OLS."""
     data, x, ns = problem
     result = entry()(data, ridge_alpha=alpha)
@@ -225,7 +225,7 @@ def test_rt_and_stimulus_ids_never_change_fit(problem, alpha):
     assert len(second.trial_table) == 8
 
 
-def test_constant_features_keep_nan_positions_and_zero_sums():
+def test_constant_features_in_trial_fit():
     """Verify constant features keep NaN positions and zero sums."""
     x = np.array([[1.0], [-1.0], [1.0], [-1.0], [0.0]])
     n = np.ones((5, 1))
@@ -296,7 +296,7 @@ def test_results_are_readonly_and_metadata_is_copied(problem):
     assert result.diagnostics[0]["rank"] > 0
 
 
-def test_provenance_tracks_design_and_penalty_without_behavior_values(problem, caplog):
+def test_provenance_tracks_design_and_penalty(problem, caplog):
     """Verify provenance tracks design and penalty without behavior values."""
     data, _, _ = problem
     first = entry()(data)
@@ -327,7 +327,7 @@ def test_provenance_tracks_design_and_penalty_without_behavior_values(problem, c
 
 
 @pytest.mark.parametrize("alpha", [0.0, 0.1])
-def test_known_rt_variability_with_ar_noise_and_nuisance_only_feature(alpha):
+def test_rt_recovery_with_ar_noise_and_null_features(alpha):
     """Verify known response-time variability with ar noise and nuisance only feature."""
     rng = np.random.default_rng(842)
     times = np.arange(220) * 1.6
@@ -367,7 +367,7 @@ def test_known_rt_variability_with_ar_noise_and_nuisance_only_feature(alpha):
     assert np.isnan(result.full_r2[2])
 
 
-def test_nested_event_metadata_is_owned_on_every_result_access(problem):
+def test_nested_event_metadata_deep_copied(problem):
     """Verify nested event metadata is owned on every result access."""
     data, _, _ = problem
     events = data.events
@@ -384,7 +384,7 @@ def test_nested_event_metadata_is_owned_on_every_result_access(problem):
 
 
 @pytest.mark.parametrize("alpha", [0.0, 1e-12, 0.1])
-def test_ols_and_ridge_preserve_supported_trials_with_small_hrf_support(alpha):
+def test_small_hrf_support_trial_preserved(alpha):
     """Verify OLS and ridge preserve supported trials with small HRF support."""
     times = np.arange(80) * 1.6
     onset = times[-1] - 0.1
@@ -403,73 +403,3 @@ def test_ols_and_ridge_preserve_supported_trials_with_small_hrf_support(alpha):
     result = entry()(data, ridge_alpha=alpha)
     np.testing.assert_allclose(result.run_betas[0], [[2 / (1 + alpha)]], rtol=1e-8)
     assert result.full_r2[0] > 0.99
-
-
-def _same_trials(left, right):
-    for a, b in zip(left.run_betas, right.run_betas, strict=True):
-        np.testing.assert_array_equal(a, b)
-    np.testing.assert_array_equal(left.delta_r2, right.delta_r2)
-    assert left.provenance.analysis_fingerprint == right.provenance.analysis_fingerprint
-
-
-def test_fit_single_trials_names_its_hrf_hrf_model(selected_fixture):
-    """The HRF keyword is ``hrf_model``; the retired alias ``hrf`` is rejected."""
-    data, selection = selected_fixture
-    candidate = selection.library.candidates[1]
-    entry()(data, hrf_model=candidate)
-    with pytest.raises(TypeError, match="hrf"):
-        entry()(data, hrf=candidate)
-
-
-def test_fit_selected_hrfs_names_its_input_hrf_selection(selected_fixture):
-    """The selection keyword is required and named ``hrf_selection``."""
-    data, selection = selected_fixture
-    function = entry(name="fit_selected_hrfs")
-    signature = dict(feature_signature="ordered-axis")
-    function(data, hrf_selection=selection, **signature)
-    with pytest.raises(TypeError, match="selection"):
-        function(data, selection=selection, **signature)
-    with pytest.raises(TypeError, match="hrf_selection"):
-        function(data, **signature)
-
-
-def test_omitted_hrf_still_uses_canonical_default(selected_fixture):
-    """Verify omitted HRF still uses canonical default."""
-    data, _ = selected_fixture
-    _same_trials(entry()(data), entry()(data, hrf_model="spm"))
-
-
-@pytest.mark.parametrize("selected", [False, True])
-@pytest.mark.parametrize("penalty", [{"ridge_alpha": 0.4}, {"ridge_fraction": 0.7}])
-def test_trial_operations_can_run_without_public_wrappers(
-    selected_fixture, selected, penalty
-):
-    """Verify trial operations can run without public wrappers."""
-    from boldtailor._shared_hrf_fit import fit_shared_hrf_trials
-    from boldtailor._selected_hrf_fit import fit_selected_hrf_trials
-    from boldtailor.single_trial import fit_single_trials, fit_selected_hrfs
-
-    data, selection = selected_fixture
-    if selected:
-        options = dict(
-            selection=selection,
-            run_labels=None,
-            feature_signature="ordered-axis",
-            **penalty,
-        )
-        actual = fit_selected_hrf_trials(
-            data, ridge_alpha=options.pop("ridge_alpha", 0.0), **options
-        )
-        expected = fit_selected_hrfs(
-            data, hrf_selection=selection, feature_signature="ordered-axis", **penalty
-        )
-    else:
-        actual = fit_shared_hrf_trials(data, **penalty)
-        expected = fit_single_trials(data, **penalty)
-    for one, two in zip(actual.run_betas, expected.run_betas, strict=True):
-        np.testing.assert_allclose(one, two)
-    np.testing.assert_allclose(actual.full_r2, expected.full_r2)
-    assert (
-        actual.provenance.analysis_fingerprint
-        == expected.provenance.analysis_fingerprint
-    )

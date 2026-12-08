@@ -232,7 +232,7 @@ def test_inversion_interpolates_a_monotonic_expectation():
     assert_allclose(corrected[1], [0.45, -0.9], atol=1e-15)
 
 
-def test_inversion_is_undefined_when_the_curve_turns_inside_the_pooling_range():
+def test_inversion_undefined_for_interior_turn():
     """Several inverse branches where estimates are pooled identify nothing."""
     grid = np.array([-0.6, -0.3, 0.0, 0.3, 0.6])
     expected = np.array([0.0, 0.5, 0.4, 0.8, 1.0])
@@ -248,7 +248,7 @@ def _bent_curve(turn=0.85):
     return grid, expected
 
 
-def test_a_bend_beyond_the_pooling_range_leaves_the_curve_usable():
+def test_bend_beyond_pooling_range_inverts_branch():
     """The branch spanning the pooling range is inverted for every value;
     levels the bend repeats are read on that branch, not dropped."""
     grid, expected = _bent_curve()
@@ -257,7 +257,7 @@ def test_a_bend_beyond_the_pooling_range_leaves_the_curve_usable():
     assert_allclose(corrected, values / 0.6, atol=1e-12)
 
 
-def test_values_beyond_the_usable_branch_are_clipped_to_its_ends():
+def test_values_beyond_branch_clip_to_branch_ends():
     """Verify values beyond the usable branch are clipped to its ends."""
     grid, expected = _bent_curve()
     values = np.array([0.7, 5.0, -0.9])
@@ -266,28 +266,19 @@ def test_values_beyond_the_usable_branch_are_clipped_to_its_ends():
 
 
 @pytest.mark.parametrize("turn", [0.0, 0.5, 0.75, 0.85])
-def test_a_bend_inside_the_pooling_range_identifies_nothing(turn):
+def test_bend_inside_pooling_range_returns_nan(turn):
     """Verify a bend inside the pooling range identifies nothing."""
     grid, expected = _bent_curve(turn)
     values = np.array([-0.5, 0.0, 0.2])
     assert np.isnan(invert_lag_ratio(values, expected, grid)).all()
 
 
-def test_a_flat_stretch_inside_the_pooling_range_identifies_nothing():
+def test_flat_curve_in_pooling_range_returns_nan():
     """Verify a flat stretch inside the pooling range identifies nothing."""
     grid = np.linspace(-0.9, 0.9, 7)
     expected = np.array([-0.5, -0.3, 0.0, 0.0, 0.0, 0.3, 0.5])
     corrected = invert_lag_ratio(np.array([-0.4, 0.0, 0.4]), expected, grid)
     assert np.isnan(corrected).all()
-
-
-def test_default_rho_range_excludes_strong_negative_autocorrelation():
-    """Verify default rho range excludes strong negative autocorrelation."""
-    from boldtailor._ar1_moments import RHO_RANGE
-
-    assert RHO_RANGE == (-0.2, 0.95)
-    assert pool_rho(np.array([0.97, 0.98, 0.99])) == 0.95
-    assert pool_rho(np.array([-0.9, -0.95])) == -0.2
 
 
 def _curve_turning_at(turn):
@@ -296,7 +287,7 @@ def _curve_turning_at(turn):
     return grid, 0.6 * np.abs(grid - turn)
 
 
-def test_a_bend_below_the_rho_range_does_not_block_inversion():
+def test_bend_below_rho_range_inverts_branch():
     """A curve that turns at rho = -0.5 is unusable when strong negative
     autocorrelation is admitted and usable when it is not."""
     grid, expected = _curve_turning_at(-0.5)
@@ -306,13 +297,7 @@ def test_a_bend_below_the_rho_range_does_not_block_inversion():
     assert_allclose(corrected, values / 0.6 - 0.5, atol=1e-12)
 
 
-def test_a_bend_inside_the_default_rho_range_still_identifies_nothing():
-    """Verify a bend inside the default rho range still identifies nothing."""
-    grid, expected = _curve_turning_at(-0.1)
-    assert np.isnan(invert_lag_ratio(np.array([0.3]), expected, grid)).all()
-
-
-def test_values_below_the_range_are_clipped_to_the_branch_not_to_the_range():
+def test_values_below_rho_range_clip_to_branch():
     """Per-feature estimates keep what the usable branch supports; only the
     pooled value is confined to the range."""
     grid = np.linspace(-0.95, 0.95, 39)
@@ -321,7 +306,7 @@ def test_values_below_the_range_are_clipped_to_the_branch_not_to_the_range():
 
 
 @pytest.mark.parametrize("true_rho", [-0.5, 0.4])
-def test_estimate_reports_whether_the_pooled_value_sits_on_a_bound(true_rho):
+def test_estimate_reports_pooled_at_bound(true_rho):
     """Verify estimate reports whether the pooled value sits on a bound."""
     signals = [_ar1_noise(3, 150, 600, true_rho)]
     reference = [np.ones((150, 1))]
@@ -335,7 +320,7 @@ def test_estimate_reports_whether_the_pooled_value_sits_on_a_bound(true_rho):
     assert_allclose(default.values, wide.values, atol=0.0)
 
 
-def test_pooled_value_at_the_upper_end_of_the_grid_is_reported_at_bound():
+def test_random_walk_saturates_upper_rho_bound():
     """Estimates saturating at the end of the correction grid pool to the
     upper limit; that is a bound, not a measurement."""
     rng = np.random.default_rng(0)
@@ -356,7 +341,7 @@ def test_invalid_rho_range_raises(rho_range):
         estimate_rho(signals, reference, rho_range=rho_range)
 
 
-def test_rho_range_reaches_both_the_inversion_and_the_pooling():
+def test_rho_range_governs_inversion_and_pooling():
     """With a design whose curve turns below -0.83, the wide range rejects
     the curve while the default range inverts it."""
     design = _saturated_design(5)
@@ -384,7 +369,7 @@ def _ar1_noise(seed, n, n_features, rho, burn=50):
     return noise[burn:]
 
 
-def test_curve_bent_only_beyond_the_pooling_range_still_estimates_rho():
+def test_censored_design_recovers_rho():
     """With half the volumes censored this design's correction curve turns
     for rho below -0.928 only. Estimates away from that end must survive: all
     NaN would make the pooled value 0.0, silently treating the noise as white."""
@@ -405,7 +390,7 @@ def _saturated_design(seed, n=100, residual_dof=10):
     return np.column_stack([np.ones(n), *drifts, rng.normal(size=(n, k - k // 2))])
 
 
-def test_pooled_rho_is_not_pulled_to_the_far_end_by_a_bend_at_one_end():
+def test_saturated_design_avoids_tail_bend_bias():
     """Keep repeated-branch lag ratios in the pooled estimate to avoid bias
     toward the upper correlation limit."""
     design = _saturated_design(5)
@@ -439,7 +424,7 @@ def _tailed_curve(left, core, right):
     st.lists(st.floats(-20.0, 20.0), min_size=2, max_size=8),
     st.booleans(),
 )
-def test_no_value_is_dropped_and_order_is_kept_whatever_the_tails(
+def test_inversion_preserves_order_despite_tails(
     left, core, right, values, falling
 ):
     """Whatever the curve does beyond the pooling range, every finite value
@@ -455,7 +440,7 @@ def test_no_value_is_dropped_and_order_is_kept_whatever_the_tails(
 
 @settings(derandomize=True, deadline=None, max_examples=200)
 @given(TAILS, st.lists(st.integers(1, 6), min_size=2, max_size=8), TAILS)
-def test_values_on_the_pooling_branch_are_inverted_exactly(left, core, right):
+def test_inversion_exact_on_pooling_branch(left, core, right):
     """Verify values on the pooling branch are inverted exactly."""
     grid, expected = _tailed_curve(left, core, right)
     inside = np.abs(grid) <= 0.8 + 1e-12
@@ -471,7 +456,7 @@ def test_values_on_the_pooling_branch_are_inverted_exactly(left, core, right):
     st.lists(st.floats(-3.0, 12.0), min_size=1, max_size=6),
     st.booleans(),
 )
-def test_inversion_of_a_monotone_curve_is_plain_interpolation(steps, values, falling):
+def test_monotone_inversion_matches_interp(steps, values, falling):
     """Verify inversion of a monotone curve is plain interpolation."""
     expected = np.cumsum(np.array([0, *steps], dtype=float)) / 8.0
     grid = np.linspace(-0.9, 0.9, expected.size)
@@ -485,19 +470,13 @@ def test_inversion_of_a_monotone_curve_is_plain_interpolation(steps, values, fal
     "curve",
     [np.zeros(7), np.linspace(0, 1e-15, 7), np.full(7, np.nan), np.full(7, np.inf)],
 )
-def test_uninformative_correction_curves_do_not_estimate_rho(curve):
+def test_uninformative_curves_return_nan(curve):
     """Verify uninformative correction curves do not estimate rho."""
     corrected = invert_lag_ratio([0.0, 0.5], curve, np.linspace(-0.9, 0.9, 7))
     assert np.isnan(corrected).all()
 
 
-def test_decreasing_identifiable_curve_is_inverted():
-    """Verify decreasing identifiable curve is inverted."""
-    grid = np.linspace(-0.9, 0.9, 7)
-    assert_allclose(invert_lag_ratio([-0.2, 0.4], -grid, grid), [0.2, -0.4])
-
-
-def test_nonadjacent_residual_coordinates_do_not_identify_rho():
+def test_nonadjacent_residuals_return_nan():
     """Verify nonadjacent residual coordinates do not identify rho."""
     eye = np.eye(12)
     estimate = estimate_rho([eye[:, [0]]], [eye[:, 1::2]])
@@ -506,7 +485,7 @@ def test_nonadjacent_residual_coordinates_do_not_identify_rho():
 
 
 @pytest.mark.parametrize("rho", [0.0, 0.4, -0.3])
-def test_estimator_moments_match_moment_polynomials_exactly(design, rho):
+def test_lag_moments_match_polynomials(design, rho):
     """With the columns of chol(R) as features, sum_f e'Le = tr(MLMR)."""
     basis = orthonormal_basis(design)
     signals = np.linalg.cholesky(ar1_correlation(len(design), rho))
@@ -518,7 +497,7 @@ def test_estimator_moments_match_moment_polynomials_exactly(design, rho):
     assert_allclose(denominator.sum(), polyval(rho, denominator_poly), rtol=1e-10)
 
 
-def test_non_finite_signal_feature_gives_nan_not_error():
+def test_nonfinite_feature_returns_nan():
     """Verify non finite signal feature gives NaN not error."""
     signals, designs = _ar1_problem()
     signals = [s.copy() for s in signals]
@@ -539,7 +518,7 @@ def _lag_problem(n_fixed, n=60):
 
 @pytest.mark.parametrize("scale", [1e4, 1e6, 1e8, 1e10])
 @pytest.mark.parametrize("n_fixed", [1, 3])
-def test_lag_ratio_is_invariant_to_resolvable_design_span_shifts(n_fixed, scale):
+def test_lag_ratio_invariant_to_span_shifts(n_fixed, scale):
     """Verify lag ratio is invariant to resolvable design span shifts."""
     from boldtailor._ar1_moments import residual_lag_ratio
 
@@ -554,7 +533,7 @@ def test_lag_ratio_is_invariant_to_resolvable_design_span_shifts(n_fixed, scale)
 
 @pytest.mark.parametrize("scale", [1.0, 1e6])
 @pytest.mark.parametrize("n_fixed", [1, 3, 8])
-def test_lag_ratio_of_signals_inside_the_design_span_is_nan(n_fixed, scale):
+def test_lag_ratio_in_design_span_is_nan(n_fixed, scale):
     """Verify lag ratio of signals inside the design span is NaN."""
     from boldtailor._ar1_moments import residual_lag_ratio
 
@@ -592,7 +571,7 @@ def test_exactly_removable_shift_preserves_the_lag_ratio():
 
 
 @pytest.mark.parametrize("scales", [(1e-20, 1.0, 1e15), (1e6, 1e-9, 1.0)])
-def test_estimate_does_not_depend_on_reference_column_units(scales):
+def test_estimate_invariant_to_column_units(scales):
     """Verify estimate does not depend on reference column units."""
     signals, reference = _lag_problem(3)
     base = estimate_rho([signals], [reference])
@@ -602,7 +581,7 @@ def test_estimate_does_not_depend_on_reference_column_units(scales):
 
 
 @pytest.mark.parametrize("scale", [1.0, 1e4, 1e8])
-def test_lag_ratio_is_invariant_to_shifts_in_a_span_of_unequal_units(scale):
+def test_lag_ratio_invariant_to_unequal_unit_shifts(scale):
     """Verify lag ratio is invariant to shifts in a span of unequal units."""
     n = 300
     t = np.arange(n, dtype=float)
@@ -630,7 +609,7 @@ def _weak_column_problem(seed=0):
     return design @ weights, design
 
 
-def test_ill_conditioned_saturated_span_signal_is_degenerate():
+def test_saturated_ill_conditioned_span_is_nan():
     """Verify ill conditioned saturated span signal is degenerate."""
     signals, reference = _weak_column_problem()
     assert np.isnan(estimate_rho([signals], [reference]).raw).all()

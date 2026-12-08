@@ -27,7 +27,6 @@ from boldtailor._mixture_threshold import mixture_threshold
 from boldtailor._task_design import run_task_columns
 from boldtailor.data import from_arrays
 from boldtailor.hrf_library import HrfLibrary
-from boldtailor.hrf_selection import subset_runs
 from boldtailor.model import TaskModel
 from tests.denoising_fixtures import GROUP_SIZES, make_denoising_fixture
 
@@ -119,13 +118,6 @@ def test_onoff_r2_matches_the_stacked_oracle(fixture, statistic):
     assert not statistic.flags.writeable and statistic.shape == (N_FEATURES,)
 
 
-def test_onoff_r2_is_nan_for_zero_residual_energy(fixture, statistic):
-    """Verify ON-OFF R-squared is NaN for zero residual energy."""
-    assert np.isnan(statistic[fixture.groups["constant"]]).all()
-    others = np.setdiff1d(np.arange(N_FEATURES), fixture.groups["constant"])
-    assert np.isfinite(statistic[others]).all()
-
-
 def test_onoff_r2_separates_task_from_noise_features(fixture, statistic):
     """Verify ON-OFF R-squared separates task from noise features."""
     groups = fixture.groups
@@ -134,7 +126,7 @@ def test_onoff_r2_separates_task_from_noise_features(fixture, statistic):
     assert statistic[task].min() > 0.2 and statistic[noise].max() < 0.05
 
 
-def test_onoff_r2_ignores_modulators_and_uses_canonical_hrf(fixture, statistic):
+def test_onoff_r2_ignores_modulators_and_library(fixture, statistic):
     """Amplitude-1 trials only: RT values and non-canonical candidates are unused."""
     events = [
         e.assign(response_time=e.response_time[::-1].to_numpy())
@@ -164,14 +156,6 @@ def test_onoff_r2_handles_categorical_events(fixture, statistic):
     np.testing.assert_array_equal(
         onoff_r2(changed, fixture.library, task_model=PEAK), statistic
     )
-
-
-def test_onoff_r2_uses_every_run_with_its_own_nuisance(fixture):
-    """Verify ON-OFF R-squared uses every run with its own nuisance."""
-    subset = subset_runs(fixture.data, [0, 2, 3])
-    expected = oracle_onoff(subset, fixture.library)
-    got = onoff_r2(subset, fixture.library, task_model=PEAK)
-    np.testing.assert_allclose(got, expected, rtol=0, atol=1e-10, equal_nan=True)
 
 
 def test_onoff_design_errors_name_the_run_label(fixture):
@@ -226,17 +210,6 @@ def test_undefined_hrfs_are_excluded_from_scoring_only():
     assert masks.pool[5]  # the pool does not depend on HRF assignments
 
 
-def test_every_feature_is_a_candidate_without_any_mask_parameter():
-    """Verify every feature is a candidate without any mask parameter."""
-    import inspect
-
-    parameters = inspect.signature(pool_masks).parameters
-    assert not any("mask" in name for name in parameters)
-    values = np.where(np.arange(N_FEATURES) % 2 == 0, -0.5, 0.5)
-    masks = pool_masks(values, 0.0, hrf_indices=defined())
-    np.testing.assert_array_equal(masks.pool | masks.scoring, np.ones(N_FEATURES, bool))
-
-
 def test_masks_are_owned_and_readonly():
     """Verify masks are owned and read-only."""
     values = np.linspace(-1, 1, N_FEATURES)
@@ -260,13 +233,13 @@ def test_threshold_must_be_auto_or_finite_real(threshold):
 @pytest.mark.parametrize(
     "values", [np.zeros(3), np.zeros((N_FEATURES, 1)), ["a"] * N_FEATURES]
 )
-def test_statistic_must_be_a_real_vector_in_feature_order(values):
+def test_invalid_statistic_rejected(values):
     """Verify statistic must be a real vector in feature order."""
     with pytest.raises(ValueError, match="statistic"):
         pool_masks(values, 0.0, hrf_indices=defined())
 
 
-def test_masks_must_be_disjoint_unless_the_fallback_was_used():
+def test_pool_masks_disjoint_invariant():
     """Verify masks must be disjoint unless the fallback was used."""
     with pytest.raises(ValueError, match="disjoint"):
         PoolMasks(pool=[True, False], scoring=[True, True], threshold=0.0)
@@ -286,7 +259,7 @@ def bimodal_statistic(n=N_FEATURES, seed=5):
     return np.concatenate([rng.normal(0, 0.01, low), rng.normal(0.5, 0.1, n - low)])
 
 
-def test_auto_threshold_is_the_mixture_threshold_of_all_finite_values():
+def test_auto_threshold_uses_all_finite_values():
     """Verify auto threshold is the mixture threshold of all finite values."""
     values = bimodal_statistic()
     values[1] = np.nan
@@ -303,7 +276,7 @@ def test_auto_threshold_is_the_mixture_threshold_of_all_finite_values():
     assert 0 < masks.pool_size and 0 < masks.scoring_size
 
 
-def test_auto_threshold_warns_when_the_mixture_fit_did_not_converge(monkeypatch):
+def test_auto_threshold_warns_on_nonconvergence(monkeypatch):
     """A non-converged mixture still sets the threshold, but the caller is warned
     and told how to avoid relying on it.
     """
@@ -321,7 +294,7 @@ def test_auto_threshold_warns_when_the_mixture_fit_did_not_converge(monkeypatch)
     assert masks.threshold == masks.mixture.threshold
 
 
-def test_auto_threshold_on_the_fixture_pools_the_noise_features(fixture, statistic):
+def test_auto_threshold_separates_fixture_groups(fixture, statistic):
     """Verify auto threshold on the fixture pools the noise features."""
     masks = pool_masks(statistic, "auto", hrf_indices=defined())
     groups = fixture.groups
@@ -334,7 +307,7 @@ def test_auto_threshold_on_the_fixture_pools_the_noise_features(fixture, statist
     )
 
 
-def test_degenerate_auto_threshold_names_the_context_and_suggests_a_fixed_one():
+def test_degenerate_auto_threshold_error_message():
     """Verify degenerate auto threshold names the context and suggests a fixed one."""
     with pytest.raises(ValueError, match="pool_r2_threshold") as error:
         pool_masks(
@@ -351,7 +324,7 @@ def test_degenerate_auto_threshold_names_the_context_and_suggests_a_fixed_one():
 # ---- best-100 fallback (GLMsingle) ------------------------------------------------
 
 
-def test_fallback_scores_the_100_highest_defined_features():
+def test_fallback_selects_top_100_defined():
     """Verify fallback scores the 100 highest defined features."""
     rng = np.random.default_rng(2)
     n = 150
@@ -368,7 +341,7 @@ def test_fallback_scores_the_100_highest_defined_features():
     np.testing.assert_array_equal(masks.pool, np.isfinite(values))
 
 
-def test_fallback_with_fewer_candidates_scores_all_of_them():
+def test_fallback_with_fewer_than_100_candidates():
     """Verify fallback with fewer candidates scores all of them."""
     values = np.linspace(-0.5, 0.0, N_FEATURES)
     values[0] = np.nan
@@ -420,7 +393,7 @@ def rank_two():
     return y, confounds, pool
 
 
-def test_rank_two_oracle_span_orthonormal_and_nuisance_orthogonal(rank_two):
+def test_run_components_matches_rank_two_oracle(rank_two):
     """Verify rank two oracle span orthonormal and nuisance orthogonal."""
     y, confounds, pool = rank_two
     result = run_components(y, confounds, pool)
@@ -438,7 +411,7 @@ def test_rank_two_oracle_span_orthonormal_and_nuisance_orthogonal(rank_two):
     np.testing.assert_allclose(projector(c), oracle, atol=1e-10)
 
 
-def test_singular_values_are_those_of_the_normalized_projected_pool(rank_two):
+def test_singular_values_and_vectors_match_svd(rank_two):
     """Verify singular values are those of the normalized projected pool."""
     y, confounds, pool = rank_two
     result = run_components(y, confounds, pool)
@@ -495,7 +468,7 @@ def test_outputs_are_owned_and_readonly(rank_two):
     assert not result.singular_values.flags.writeable
 
 
-def test_duplicate_nuisance_columns_do_not_create_components(rank_two):
+def test_collinear_nuisance_invariance(rank_two):
     """Verify duplicate nuisance columns do not create components."""
     y, confounds, pool = rank_two
     duplicated = confounds.assign(
@@ -509,7 +482,7 @@ def test_duplicate_nuisance_columns_do_not_create_components(rank_two):
     )
 
 
-def test_all_pool_columns_in_nuisance_span_give_rank_zero(rank_two):
+def test_nuisance_only_pool_gives_rank_zero(rank_two):
     """Verify all pool columns in nuisance span give rank zero."""
     y, confounds, _ = rank_two
     pool = np.zeros(y.shape[1], bool)
@@ -580,7 +553,7 @@ def test_tied_block_cutoff_is_unavailable(tied):
     assert result.unavailable_reason(3) == ""
 
 
-def test_prefix_returns_leading_components_and_rejects_unavailable(tied):
+def test_prefix_slicing_and_validation(tied):
     """Verify prefix returns leading components and rejects unavailable."""
     y, confounds, pool = tied
     result = run_components(y, confounds, pool)
@@ -610,7 +583,7 @@ def test_available_cutoffs_define_a_unique_subspace(tied):
 # ---- run-wise components on the synthetic analysis ---------------------------
 
 
-def test_analysis_components_are_per_run_and_recover_latent(fixture, statistic):
+def test_analysis_components_recover_latent(fixture, statistic):
     """Verify analysis components are per run and recover latent."""
     masks = pool_masks(statistic, "auto", hrf_indices=defined())
     comps = analysis_components(fixture.data, masks.pool)

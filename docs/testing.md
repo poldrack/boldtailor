@@ -49,7 +49,7 @@ then run `uv run pytest -m integration -q -W error`.
 | `reliability`, `diagnostics` | `tests/test_reliability.py tests/test_diagnostics.py tests/test_fit_diagnostics.py` | `tests/workflow/test_analysis.py tests/workflow/test_plots.py` |
 | `workflow`, `cli` | `tests/workflow/` | Select a matching file during edits; run `tests/workflow/` for cross-stage changes |
 | `parallel` | `tests/test_parallel.py` | `tests/workflow/test_analysis.py tests/workflow/test_beta_series.py` |
-| Packaging, import structure, retired shims | `tests/test_import_structure.py tests/test_package_build.py tests/test_distribution.py tests/test_removed_shims.py tests/workflow/test_package_layout.py` | Full suite and installed-wheel check in the [developer guide](development.md#environment-and-checks) |
+| Packaging, import structure | `tests/test_import_structure.py tests/test_package_build.py tests/test_distribution.py tests/workflow/test_package_layout.py` | Full suite and installed-wheel check in the [developer guide](development.md#environment-and-checks) |
 
 The default suite uses `testpaths = ["tests"]` and excludes `examples/` and
 `experiments/`. When changing HRF selection or REML adapters used by the

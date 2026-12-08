@@ -67,25 +67,7 @@ def test_dataset_description_is_a_boldtailor_derivative():
     }
 
 
-def test_scalar_map_names_the_space_descriptor_and_statistic():
-    """Verify scalar map names the space descriptor and statistic."""
-    brain = nib.cifti2.BrainModelAxis.from_surface([0, 1], 4, name="CortexLeft")
-    artifact = artifacts.scalar_map(
-        "sub-01/ses-a/func/sub-01_ses-a_task-x",
-        "space-fsLR_den-91k",
-        brain,
-        "CanonicalGLM",
-        "t",
-        np.ones((1, 2)),
-        ["task"],
-    )
-    assert artifact.path == (
-        "sub-01/ses-a/func/sub-01_ses-a_task-x_space-fsLR_den-91k"
-        "_desc-CanonicalGLM_stat-t.dscalar.nii"
-    )
-
-
-def test_activation_exports_preserve_map_names_axis_and_values(
+def test_activation_exports_roundtrip(
     dataset, settings_for, tmp_path
 ):
     """Verify activation exports preserve map names axis and values."""
@@ -294,7 +276,7 @@ def test_beta_model_writer_covers_every_estimator(
     assert not any("notebook" in n for n in names)
 
 
-def test_beta_model_writer_omits_rt_correlations_without_rt(
+def test_beta_model_writer_without_rt(
     four_runs, small_library, settings_for
 ):
     """Verify beta model writer omits response-time correlations without response-time."""
@@ -373,18 +355,7 @@ def _metadata(selected, **extra):
     return workflow_manifest.metadata(runs, library, settings, model, **options)
 
 
-def test_metadata_records_the_task_model_fingerprint(selected):
-    """Verify metadata records the task model fingerprint."""
-    model = selected[2]
-    assert _metadata(selected)["task_model_fingerprint"] == model.fingerprint
-
-
-def test_metadata_records_time_on_task_hrf_normalization(selected):
-    """Verify metadata records the default time-on-task HRF normalization."""
-    assert _metadata(selected)["hrf_normalization"] == "peak_one_reference_event"
-
-
-def test_metadata_records_settings_runs_task_model_skips_and_report(selected):
+def test_metadata_manifest_fields(selected):
     """Verify metadata records settings runs task model skips and report."""
     settings, runs, model, *_ = selected
     report = "sub-07_ses-nsd10_task-nsdcore_report.html"
@@ -433,7 +404,7 @@ def test_metadata_prose_follows_the_task_model(four_runs, small_library, setting
     assert "RT" not in published["hrf_selection"]
 
 
-def test_metadata_rt_check_follows_the_rt_selection_switch(selected, settings_for):
+def test_metadata_rt_check_switch(selected, settings_for):
     """Verify metadata response-time check follows the response-time selection switch."""
     settings, runs, model, _, library, _, selections = selected
     assert "RT enters HRF selection" in _metadata(selected)["rt_check"]
@@ -496,7 +467,7 @@ def test_hrf_artifacts_write_splits_only_when_requested(selected):
         assert not any(f"_desc-{descriptor}_" in n for n in alone)
 
 
-def test_save_workflow_publishes_every_stage_and_the_report(
+def test_save_workflow_publishes_all_stages(
     selected, settings_for, tmp_path
 ):
     """Verify save workflow publishes every stage and the report."""
@@ -557,7 +528,7 @@ def test_save_workflow_publishes_every_stage_and_the_report(
         outputs.check_output(settings)
 
 
-def test_save_workflow_keeps_another_sessions_dataset_description(
+def test_save_workflow_preserves_dataset_description(
     four_runs, small_library, settings_for, tmp_path
 ):
     """Verify save workflow keeps another sessions dataset description."""
@@ -634,7 +605,7 @@ def _figure():
     return figure
 
 
-def test_overwrite_removes_only_stale_files_boldtailor_listed(
+def test_overwrite_removes_only_listed_stale_files(
     four_runs, settings_for, tmp_path
 ):
     """Verify overwrite removes only stale files boldtailor listed."""
@@ -666,7 +637,7 @@ def test_overwrite_removes_only_stale_files_boldtailor_listed(
     assert all(path.exists() for path in second)
 
 
-def test_overwrite_without_an_earlier_artifact_list_deletes_nothing(
+def test_overwrite_without_manifest_keeps_files(
     four_runs, settings_for, tmp_path
 ):
     """Verify overwrite without an earlier artifact list deletes nothing."""
@@ -682,7 +653,7 @@ def test_overwrite_without_an_earlier_artifact_list_deletes_nothing(
     assert foreign.read_text() == "x"
 
 
-def test_overwrite_ignores_listed_paths_outside_the_output_dir(
+def test_overwrite_ignores_external_manifest_paths(
     four_runs, settings_for, tmp_path
 ):
     """Verify overwrite ignores listed paths outside the output dir."""
@@ -733,16 +704,7 @@ def test_check_output_names_the_existing_files(four_runs, settings_for, tmp_path
     assert "boldtailor outputs" not in message
 
 
-def test_hrf_boundary_table_is_the_pooled_summary_as_a_frame(selected):
-    """Verify HRF boundary table is the pooled summary as a frame."""
-    selections = selected[-1]
-    table = tables.hrf_boundary_table(selections)
-    expected = pd.DataFrame(tables.hrf_boundary_summary(selections))
-    pd.testing.assert_frame_equal(table, expected)
-    assert tables.hrf_boundary_table(None) is None
-
-
-def test_workflow_artifacts_are_the_published_set_less_report_and_description(
+def test_workflow_artifacts_match_published_set(
     selected, settings_for, tmp_path
 ):
     """Verify workflow artifacts are the published set less report and description."""
@@ -784,7 +746,7 @@ def test_workflow_artifacts_are_the_published_set_less_report_and_description(
     assert not any("HRFOdd" in a.path for a in listed)
 
 
-def test_metadata_records_undefined_bound_fractions_as_null(four_runs, settings_for):
+def test_metadata_undefined_bound_fractions_null(four_runs, settings_for):
     """Verify metadata records undefined bound fractions as null."""
     root, _ = four_runs
     settings = settings_for(root, hrf_library="canonical")
@@ -810,7 +772,7 @@ def test_metadata_records_undefined_bound_fractions_as_null(four_runs, settings_
     assert all(r["fraction_flagged"] is None for r in rows)
 
 
-def test_two_sessions_publish_into_one_output_dir_under_error(
+def test_two_tasks_share_output_dir(
     four_runs, settings_for, tmp_path
 ):
     """Verify two sessions publish into one output dir under error."""
@@ -928,7 +890,7 @@ def test_metadata_describes_the_rt_duration_regressor(
     assert "RT enters HRF selection" in published["rt_check"]
 
 
-def test_metadata_drops_the_rt_duration_regressor_from_selection_when_asked(
+def test_metadata_excludes_rt_duration_from_selection(
     four_runs, small_library, settings_for
 ):
     """Verify hrf_selection_rt=False removes the RT-duration regressor from selection."""

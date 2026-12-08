@@ -52,7 +52,7 @@ def commit_pair(repo):
     git(repo, "commit", "-m", "text source")
 
 
-def test_ignored_notebooks_export_only_inputs_and_require_staging(repo):
+def test_sync_exports_notebook_inputs(repo):
     """Verify ignored notebooks export only inputs and require staging."""
     result = sync(repo)
     assert result.returncode == 1
@@ -92,7 +92,7 @@ def test_divergent_edits_are_not_silently_overwritten(repo):
     assert before == [p.read_bytes() for p in [script, script.with_suffix(".ipynb")]]
 
 
-def test_notebook_edits_update_python_without_altering_staged_content(repo):
+def test_notebook_edit_updates_python_unstaged(repo):
     """Verify notebook edits update python without altering staged content."""
     commit_pair(repo)
     script = repo / "experiments/hrf_estimation/demo.py"
@@ -105,7 +105,7 @@ def test_notebook_edits_update_python_without_altering_staged_content(repo):
     assert git(repo, "show", ":experiments/hrf_estimation/demo.py") == original
 
 
-def test_python_edit_updates_local_notebook_and_keeps_unaffected_outputs(repo):
+def test_python_edit_syncs_to_notebook(repo):
     """Verify python edit updates local notebook and keeps unaffected outputs."""
     commit_pair(repo)
     path = repo / "experiments/hrf_estimation/demo.py"

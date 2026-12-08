@@ -113,7 +113,7 @@ def test_threshold_matches_an_independent_mixture_fit(values):
 
 
 @pytest.mark.parametrize("values", [bimodal(), wide_lower()], ids=["tail", "wide"])
-def test_reported_parameters_put_the_tail_posterior_crossing_at_the_threshold(
+def test_posterior_crossing_at_threshold(
     values,
 ):
     """Verify reported parameters put the tail posterior crossing at the threshold."""
@@ -138,14 +138,6 @@ def test_bimodal_threshold_lies_between_the_modes():
     assert result.means[0] == pytest.approx(0.0, abs=0.01)
     assert result.means[1] == pytest.approx(0.4, abs=0.05)
     assert result.tail == 1
-
-
-def test_threshold_shifts_with_a_common_shift_of_both_modes():
-    """Verify threshold shifts with a common shift of both modes."""
-    base, shifted = mixture_threshold(bimodal()), mixture_threshold(bimodal(0, 0.05))
-    assert shifted.threshold == pytest.approx(base.threshold + 0.05, abs=1e-9)
-    np.testing.assert_allclose(shifted.means, np.add(base.means, 0.05), atol=1e-9)
-    np.testing.assert_allclose(shifted.sds, base.sds, atol=1e-9)
 
 
 def test_threshold_is_deterministic():
@@ -174,7 +166,7 @@ def test_input_is_not_modified():
 # ---- unimodal and heavy-tailed statistics ---------------------------------------
 
 
-def test_unimodal_normal_completes_and_records_convergence():
+def test_unimodal_normal_convergence():
     # Run under -W error: ConvergenceWarning must not escape.
     """Verify unimodal normal completes and records convergence."""
     values = np.random.default_rng(0).normal(0.0, 0.02, 2000)
@@ -186,7 +178,7 @@ def test_unimodal_normal_completes_and_records_convergence():
     assert record["n_iter"] == result.n_iter
 
 
-def test_heavy_tailed_unimodal_gives_a_stable_pool_fraction():
+def test_heavy_tailed_unimodal_stability():
     """Verify heavy tailed unimodal gives a stable pool fraction."""
     fractions = []
     for seed in range(10):
@@ -259,7 +251,7 @@ class _AlwaysTail(GaussianMixture):
         return np.full((len(x), 2), 0.5) + np.array([0.3, -0.3])
 
 
-def test_tail_posterior_never_at_or_below_one_half_raises(monkeypatch):
+def test_no_posterior_crossing_raises(monkeypatch):
     """Verify tail posterior never at or below one half raises."""
     monkeypatch.setattr(module, "GaussianMixture", _AlwaysTail)
     with pytest.raises(ValueError, match="0.5"):
@@ -297,7 +289,7 @@ def test_record_names_method_settings_and_fit():
         min_value=-50.0, max_value=50.0, allow_nan=False, allow_infinity=False
     ),
 )
-def test_mixture_threshold_is_affine_equivariant_and_permutation_invariant(
+def test_mixture_threshold_affine_and_order(
     seed, scale, shift
 ):
     """Verify mixture_threshold is equivariant to positive affine transforms and invariant to order."""

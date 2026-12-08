@@ -60,7 +60,7 @@ def test_manifest_removal_preserves_sources_and_unlisted_files(prior_outputs):
 
 @pytest.mark.parametrize("failure_at", ["second_removal", "promotion"])
 @pytest.mark.integration
-def test_removal_and_promotion_failures_restore_entire_previous_set(
+def test_manifest_failure_restores_previous_set(
     prior_outputs, monkeypatch, failure_at
 ):
     """Verify removal and promotion failures restore entire previous set."""
@@ -169,7 +169,7 @@ def test_unreadable_manifest_stops_before_modification(prior_outputs, monkeypatc
 
 
 @pytest.mark.parametrize("legacy", [False, True])
-def test_missing_or_legacy_manifest_does_not_infer_files_to_remove(
+def test_missing_or_legacy_manifest_skips_removal(
     prior_outputs, legacy
 ):
     """Verify missing or legacy manifest does not infer files to remove."""
@@ -214,7 +214,7 @@ def test_stale_paths_cannot_follow_parent_symlinks(prior_outputs, tmp_path):
         },
     ],
 )
-def test_manifest_cleanup_requires_an_overwritten_manifest_artifact(
+def test_manifest_cleanup_rejects_invalid_options(
     prior_outputs, options
 ):
     """Verify manifest cleanup requires an overwritten manifest artifact."""
@@ -224,7 +224,7 @@ def test_manifest_cleanup_requires_an_overwritten_manifest_artifact(
     assert snapshot(prior_outputs) == before
 
 
-def test_stale_manifest_entries_cannot_delete_protected_source_ancestors(prior_outputs):
+def test_stale_manifest_protects_source_ancestors(prior_outputs):
     """Verify stale manifest entries cannot delete protected source ancestors."""
     root = prior_outputs
     folder = root / "source-data"
@@ -236,7 +236,7 @@ def test_stale_manifest_entries_cannot_delete_protected_source_ancestors(prior_o
     assert source.read_bytes() == b"input"
 
 
-def test_invalid_relative_manifest_entries_are_never_deletion_targets(
+def test_invalid_manifest_entries_ignored(
     prior_outputs, tmp_path
 ):
     """Verify invalid relative manifest entries are never deletion targets."""

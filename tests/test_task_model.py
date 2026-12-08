@@ -44,7 +44,7 @@ def test_nsd_task_model_names_and_dict():
     }
 
 
-def test_fingerprint_is_sha256_of_canonical_dict_and_changes_with_settings():
+def test_task_model_fingerprint():
     """Verify fingerprint is sha256 of canonical dict and changes with settings."""
     model = TaskModel((Modulator("response_time"),))
     assert len(model.fingerprint) == 64
@@ -140,7 +140,7 @@ def test_level_name_rejects_other_types():
         level_name([1])
 
 
-def test_categorical_levels_are_sorted_and_reference_defaults_to_first():
+def test_categorical_level_sorting_and_default_ref():
     """Verify categorical levels are sorted and reference defaults to first."""
     mod = Modulator(
         "trial_type", kind="categorical", levels=("scrambled", "face", "house")
@@ -196,7 +196,7 @@ def test_unresolved_categorical_gets_levels_later():
     assert resolved.regressor_names == ("trial_type[face]",)
 
 
-def test_task_model_expands_and_rejects_unresolved_or_duplicate_names():
+def test_task_model_categorical_validation():
     """Verify task model expands and rejects unresolved or duplicate names."""
     cat = Modulator("trial_type", kind="categorical", levels=("a", "b", "c"))
     model = TaskModel((Modulator("response_time", missing="indicator"), cat))
@@ -213,7 +213,7 @@ def test_task_model_expands_and_rejects_unresolved_or_duplicate_names():
         TaskModel((cat, Modulator("trial_type[b]")))
 
 
-def test_to_dict_and_fingerprint_record_kind_levels_and_reference():
+def test_categorical_serialization_and_fingerprint():
     """Verify to dict and fingerprint record kind levels and reference."""
     cat = Modulator(
         "trial_type", kind="categorical", levels=("a", "b"), missing="indicator"

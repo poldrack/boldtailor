@@ -29,7 +29,7 @@ def _scaled_full_rank_problem():
     return signals, design
 
 
-def test_extreme_column_scales_preserve_full_rank_and_estimability():
+def test_extreme_column_scales_stay_full_rank():
     """Verify extreme regressor unit differences do not cause false rank deficiency."""
     _, design = _scaled_full_rank_problem()
     matrix = design.to_numpy()
@@ -47,7 +47,7 @@ def test_extreme_column_scales_preserve_full_rank_and_estimability():
         min_value=1e-6, max_value=1e6, allow_nan=False, allow_infinity=False
     ),
 )
-def test_conventional_fit_is_invariant_to_confound_and_task_column_scales(
+def test_conventional_fit_scale_invariance(
     seed, confound_scale, task_scale
 ):
     """Verify R2, t-statistics, and nested delta-R2 are invariant to regressor column units."""
@@ -102,7 +102,7 @@ def test_conventional_fit_is_invariant_to_confound_and_task_column_scales(
 
 @settings(max_examples=20, deadline=None)
 @given(seed=st.integers(0, 10_000), n_runs=st.integers(2, 4))
-def test_conventional_fit_is_invariant_to_nuisance_transform_and_run_order(
+def test_conventional_fit_nuisance_order_invariance(
     seed, n_runs
 ):
     """Verify R2, contrasts, and nested delta-R2 are invariant to nuisance transforms and run order."""

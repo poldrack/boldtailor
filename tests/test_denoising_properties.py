@@ -14,7 +14,7 @@ from boldtailor.denoising import choose_count, run_components
         min_value=1e-3, max_value=1e3, allow_nan=False, allow_infinity=False
     ),
 )
-def test_run_components_is_invariant_to_signal_scale_and_nuisance_transform(
+def test_run_components_transform_invariance(
     seed, scale
 ):
     """Verify pool PCA components and singular values are invariant to positive signal scaling and invertible confound transforms."""
@@ -64,7 +64,7 @@ def test_run_components_is_invariant_to_signal_scale_and_nuisance_transform(
         min_value=1.0, max_value=1.5, allow_nan=False, allow_infinity=False
     ),
 )
-def test_choose_count_respects_zero_baseline_and_pcstop_one_argmax(scores, pcstop):
+def test_choose_count_baseline_and_argmax(scores, pcstop):
     """Verify choose_count picks 0 when no count beats baseline and picks the argmax when pcstop is 1."""
     counts = tuple(range(len(scores)))
     perf = np.asarray(scores, dtype=float)

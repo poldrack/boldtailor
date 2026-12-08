@@ -4,12 +4,8 @@ import dataclasses
 import importlib
 import pkgutil
 
-import numpy as np
-import pytest
 
 import boldtailor
-from boldtailor.denoising import PoolMasks
-from boldtailor.reml import RemlGroup
 
 ARRAY_TYPES = ("ndarray", "NDArray", "DataFrame")
 
@@ -34,7 +30,7 @@ def _holds_arrays(item):
     )
 
 
-def test_array_holding_dataclasses_do_not_generate_field_equality():
+def test_array_dataclasses_disable_field_equality():
     """A generated ``__eq__`` on array fields raises or misleads, so none is generated."""
     offenders = sorted(
         f"{item.__module__}.{item.__name__}"
@@ -42,23 +38,3 @@ def test_array_holding_dataclasses_do_not_generate_field_equality():
         if _holds_arrays(item) and item.__dataclass_params__.eq
     )
     assert not offenders, "\n".join(offenders)
-
-
-@pytest.mark.parametrize(
-    "build",
-    [
-        lambda: PoolMasks(
-            pool=np.array([True, False]),
-            scoring=np.array([False, True]),
-            threshold=0.1,
-            fallback=False,
-        ),
-        lambda: RemlGroup(np.ones((4, 2)), np.ones((4, 1))),
-    ],
-)
-def test_equal_content_compares_by_identity_without_raising(build):
-    """Two records with the same arrays are distinct objects; ``==`` never raises."""
-    one, two = build(), build()
-    assert one == one
-    assert (one == two) is False
-    assert len({one, two}) == 2

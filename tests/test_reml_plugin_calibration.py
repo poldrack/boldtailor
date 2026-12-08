@@ -33,7 +33,7 @@ def plugin_problem(request):
     return groups, random, rho, ratio, estimated
 
 
-def test_estimated_rho_preserves_matched_model_recovery_and_null_tail(plugin_problem):
+def test_plugin_rho_preserves_recovery_and_null(plugin_problem):
     """Verify estimated rho preserves matched model recovery and null tail."""
     groups, random, rho, ratio, estimated = plugin_problem
     assert abs(estimated - rho) < 0.03
@@ -53,7 +53,7 @@ def test_estimated_rho_preserves_matched_model_recovery_and_null_tail(plugin_pro
         assert abs(np.mean(plugin.ratio == 0) - np.mean(oracle.ratio == 0)) < 0.04
 
 
-def test_null_library_winners_are_not_a_significance_test():
+def test_null_winners_not_significance_test():
     """Verify null library winners are not a significance test."""
     rng = np.random.default_rng(621)
     n, features = 48, 2000
@@ -70,7 +70,7 @@ def test_null_library_winners_are_not_a_significance_test():
     assert np.mean(many.winner >= 0) > np.mean(one.winner >= 0) + 0.1
 
 
-def test_heterogeneous_noise_is_a_pooled_variance_not_each_runs_variance():
+def test_heterogeneous_noise_pools_variance():
     """Verify heterogeneous noise is a pooled variance not each runs variance."""
     rng = np.random.default_rng(622)
     scans, variances = (30, 60, 90), (0.25, 1.0, 4.0)
@@ -88,7 +88,7 @@ def _correlation(n, rho):
     return rho ** np.abs(np.subtract.outer(np.arange(n), np.arange(n)))
 
 
-def test_omitted_smooth_task_signal_contaminates_noise_autocorrelation():
+def test_omitted_smooth_task_inflates_rho():
     """Reference completeness is a scientific assumption, not a neutral knob."""
     rng = np.random.default_rng(623)
     signals, complete, incomplete = [], [], []
@@ -106,7 +106,7 @@ def test_omitted_smooth_task_signal_contaminates_noise_autocorrelation():
     assert contaminated > identified + 0.2
 
 
-def test_group_heterogeneous_rho_is_not_recovered_by_one_pooled_scalar():
+def test_heterogeneous_group_rho_pooling():
     """Verify group heterogeneous rho is not recovered by one pooled scalar."""
     rng = np.random.default_rng(624)
     truth = np.array([-0.5, 0.7])
@@ -120,7 +120,7 @@ def test_group_heterogeneous_rho_is_not_recovered_by_one_pooled_scalar():
     assert np.all(np.abs(estimates.pooled - truth) > 0.2)
 
 
-def test_correlated_random_effects_require_their_covariance_factor():
+def test_correlated_random_effects_need_factor():
     """Verify correlated random effects require their covariance factor."""
     rng = np.random.default_rng(625)
     rotation = np.linalg.qr(rng.normal(size=(3, 3)))[0]

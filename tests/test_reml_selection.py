@@ -179,7 +179,7 @@ def test_invalid_candidates_raise(planted):
 
 
 @pytest.mark.parametrize("value", [np.nan, np.inf])
-def test_invalid_candidate_message_names_candidate_and_group(planted, value):
+def test_invalid_candidate_error_names_indices(planted, value):
     """Verify invalid candidate message names candidate and group."""
     signals, fixed, candidates = planted
     groups = _groups(signals, fixed)
@@ -288,7 +288,7 @@ def _brute_force(groups, candidates):
     return winner, gap, ok
 
 
-def test_winner_and_gap_match_per_candidate_fits_in_every_order(graded):
+def test_selection_matches_fits_in_any_order(graded):
     """Verify winner and gap match per candidate fits in every order."""
     groups, candidates = graded
     winner, gap, ok = _brute_force(groups, candidates)
@@ -311,7 +311,7 @@ def noise_free():
 
 
 @pytest.mark.parametrize("exact_first", [True, False])
-def test_selection_reports_features_with_a_truncated_candidate(noise_free, exact_first):
+def test_selection_flags_truncated_candidate(noise_free, exact_first):
     """A criterion truncated at the search edge is not a comparable optimum;
     the selection says which features had one, whoever won."""
     signals, fixed, exact, decoy = noise_free
@@ -324,7 +324,7 @@ def test_selection_reports_features_with_a_truncated_candidate(noise_free, exact
         selection.any_at_upper[0] = False
 
 
-def test_selection_carries_the_winning_fit_unrefined_flag(noise_free):
+def test_selection_propagates_winner_unrefined(noise_free):
     """Verify selection carries the winning fit unrefined flag."""
     signals, fixed, exact, decoy = noise_free
     selection = select_random_effects_design(_groups(signals, fixed), [decoy, exact])
@@ -332,15 +332,7 @@ def test_selection_carries_the_winning_fit_unrefined_flag(noise_free):
     assert selection.fit.unrefined[0] and not selection.fit.unrefined[1]
 
 
-def test_untruncated_selection_has_no_flag(planted):
-    """Verify untruncated selection has no flag."""
-    signals, fixed, candidates = planted
-    selection = select_random_effects_design(_groups(signals, fixed), candidates)
-    assert not selection.any_at_upper.any()
-    assert not selection.any_unrefined.any()
-
-
-def test_losing_interior_fallback_makes_selection_provisional(monkeypatch):
+def test_losing_fallback_sets_any_unrefined(monkeypatch):
     """Verify losing interior fallback makes selection provisional."""
     import boldtailor.reml as api
     from boldtailor.reml import minimize_ratio

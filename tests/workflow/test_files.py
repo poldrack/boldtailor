@@ -14,7 +14,7 @@ def load(root, settings_for):
     return workflow_files.load_runs(workflow_files.discover_runs(settings_for(root)))
 
 
-def test_confounds_use_24_motion_top_six_combined_components_and_cosines(confounds):
+def test_select_confounds_columns(confounds):
     """Verify confounds use 24 motion top six combined components and cosines."""
     table, metadata = confounds
     result = workflow_files.select_confounds(table, metadata)
@@ -33,7 +33,7 @@ def test_only_initial_motion_derivative_nans_are_filled(confounds, column, row):
         workflow_files.select_confounds(table, metadata)
 
 
-def test_fewer_than_six_retained_combined_components_is_an_error(confounds):
+def test_confounds_require_six_compcor_components(confounds):
     """Verify fewer than six retained combined components is an error."""
     table, metadata = confounds
     for i in (5, 6, 7):
@@ -91,7 +91,7 @@ def test_slice_timing_correction_requires_a_start_time(dataset, settings_for):
         load(root, settings_for)
 
 
-def test_bids_labels_need_the_entity_prefix_and_alphanumerics():
+def test_bids_label_validation():
     """Verify BIDS labels need the entity prefix and alphanumerics."""
     assert workflow_files.bids_label("sub-07", "sub")
     assert not workflow_files.bids_label("ses-07", "sub")
@@ -115,7 +115,7 @@ def _run(**columns):
     return SimpleNamespace(events=pd.DataFrame(columns, index=range(3)))
 
 
-def test_reaction_times_keep_clean_columns_and_require_them_by_default():
+def test_reaction_times_default_required():
     """Verify reaction times keep clean columns and require them by default."""
     rt = workflow_files.reaction_times([_run(response_time=[0.5, np.nan, 1.0])])
     np.testing.assert_allclose(rt[0], [0.5, np.nan, 1.0])
@@ -123,7 +123,7 @@ def test_reaction_times_keep_clean_columns_and_require_them_by_default():
         workflow_files.reaction_times([_run(onset=[0, 1, 2])])
 
 
-def test_missing_ok_reaction_times_tolerate_absent_or_text_values():
+def test_reaction_times_missing_ok():
     """Verify missing ok reaction times tolerate absent or text values."""
     runs = [_run(onset=[0, 1, 2]), _run(response_time=["0.5", "n/a", 2])]
     rt = workflow_files.reaction_times(runs, missing_ok=True)

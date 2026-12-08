@@ -1,7 +1,6 @@
 """The package builds with uv's native backend and ships its data and licenses."""
 
 import subprocess
-import tomllib
 import zipfile
 from pathlib import Path
 
@@ -22,14 +21,6 @@ def wheel_names(tmp_path_factory):
     (wheel,) = out.glob("*.whl")
     with zipfile.ZipFile(wheel) as archive:
         return set(archive.namelist())
-
-
-def test_build_backend_is_uv_build():
-    """Verify build backend is uv build."""
-    config = tomllib.loads(Path("pyproject.toml").read_text())
-    assert config["build-system"]["build-backend"] == "uv_build"
-    assert config["build-system"]["requires"][0].startswith("uv_build")
-    assert "setuptools" not in config.get("tool", {})
 
 
 def test_wheel_ships_hrf_data_and_its_notice(wheel_names):

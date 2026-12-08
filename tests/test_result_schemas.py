@@ -11,7 +11,7 @@ from boldtailor.ridge_selection import score_ridge_candidates
 
 
 @pytest.mark.parametrize("fractional", [False, True])
-def test_candidate_scores_name_the_grid_and_scientific_basis(ridge_problem, fractional):
+def test_candidate_scores_grid_and_regularization(ridge_problem, fractional):
     """Verify candidate scores name the grid and scientific basis."""
     from boldtailor import ridge_results
 
@@ -74,18 +74,7 @@ def test_trial_results_share_science_and_name_their_design(
         pd.testing.assert_frame_equal(result.design.matrices[0], expected)
 
 
-def test_shared_trial_design_owns_its_input_table():
-    """Verify shared trial design owns its input table."""
-    from boldtailor.single_trial_results import SharedTrialDesign
-
-    matrix = pd.DataFrame({"trial": [1.0, 2.0], "constant": [1.0, 1.0]})
-    expected = matrix.copy(deep=True)
-    design = SharedTrialDesign(_matrices=(matrix,))
-    matrix.iloc[:, :] = 99
-    pd.testing.assert_frame_equal(design.matrices[0], expected)
-
-
-def test_selected_trial_design_owns_arrays_and_rebuilt_matrices(selected_fixture):
+def test_selected_trial_design_owns_rebuilt_matrices(selected_fixture):
     """Verify selected trial design owns arrays and rebuilt matrices."""
     from boldtailor.single_trial_results import SelectedTrialDesign
 

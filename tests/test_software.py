@@ -20,7 +20,7 @@ def test_source_checkout_version_is_explicitly_unknown(monkeypatch):
         software.package_version("numpy")
 
 
-def test_source_import_does_not_require_own_distribution_metadata():
+def test_source_import_without_package_metadata():
     """Verify source import does not require own distribution metadata."""
     code = textwrap.dedent("""
         from importlib import metadata
@@ -62,7 +62,7 @@ def test_imports_do_not_query_versions():
     assert completed.returncode == 0, completed.stderr
 
 
-def test_software_environment_lists_interpreter_platform_and_packages():
+def test_software_environment_fields_and_versions():
     """Verify software environment lists interpreter platform and packages."""
     import platform
 

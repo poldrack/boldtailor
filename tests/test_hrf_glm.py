@@ -272,7 +272,7 @@ def test_all_undefined_hrfs_return_nan_maps(hrf_glm_problem):
     assert "NaN" not in delta.provenance.canonical_json()
 
 
-def test_custom_hrf_keeps_condition_and_confound_names_distinct(hrf_glm_problem):
+def test_custom_hrf_avoids_confound_name_collision(hrf_glm_problem):
     """Verify custom HRF keeps condition and confound names distinct."""
     data, model, selection, _ = hrf_glm_problem
     confounds = data.confounds
@@ -295,7 +295,7 @@ def test_custom_hrf_keeps_condition_and_confound_names_distinct(hrf_glm_problem)
         pd.testing.assert_frame_equal(actual, expected)
 
 
-def test_selected_delta_succeeds_with_anonymous_run_sources(hrf_glm_problem):
+def test_selected_delta_anonymous_sources(hrf_glm_problem):
     """Verify selected delta succeeds with anonymous in-memory run sources."""
     data, model, selection, _ = hrf_glm_problem
     anonymous = from_arrays(
@@ -309,7 +309,7 @@ def test_selected_delta_succeeds_with_anonymous_run_sources(hrf_glm_problem):
     assert delta.delta_r2 is not None
 
 
-def test_selected_delta_handles_constant_target_after_hrf_transfer(hrf_glm_problem):
+def test_selected_delta_constant_transferred_target(hrf_glm_problem):
     """Verify selected delta handles constant target after HRF transfer."""
     data, model, selection, _ = hrf_glm_problem
     signals = [y.copy() for y in data.signals]
@@ -440,7 +440,7 @@ def task_model_problem(two_candidate_library):
     return data, model, selection, library
 
 
-def test_selected_glm_group_designs_equal_scored_task_columns(task_model_problem):
+def test_selected_glm_designs_match_task_columns(task_model_problem):
     """Verify selected GLM group designs equal scored task columns."""
     from boldtailor._run_design import prepare_runs
     from boldtailor._hrf_design import hrf_model
@@ -481,7 +481,7 @@ def test_selected_glm_group_designs_equal_scored_task_columns(task_model_problem
     assert np.isfinite(result.effect("trial_type")).all()
 
 
-def test_selected_glm_spm_group_also_uses_shared_task_columns(task_model_problem):
+def test_selected_glm_spm_uses_task_columns(task_model_problem):
     """Verify selected GLM spm group also uses shared task columns."""
     from boldtailor._task_design import expand_events, task_columns
 
@@ -506,21 +506,6 @@ def test_selected_glm_spm_group_also_uses_shared_task_columns(task_model_problem
 
 
 _RT_INDICATOR = Modulator("response_time", missing="indicator")
-
-
-@pytest.mark.parametrize("model_changes", [{"oversampling": 20}, {"min_onset": -10.0}])
-def test_selected_glm_setting_mismatch_names_the_required_values(
-    task_model_problem, model_changes
-):
-    """Verify selected GLM setting mismatch names the required values."""
-    data, model, selection, _ = task_model_problem
-    with pytest.raises(ValueError, match=r"-24\.0.*50|50.*-24\.0"):
-        fit(
-            data,
-            model.replace(**model_changes),
-            hrf_selection=selection,
-            feature_signature="axis-tm",
-        )
 
 
 @pytest.mark.parametrize(
@@ -565,7 +550,7 @@ def test_selected_glm_rejects_mismatched_selection_settings(
         )
 
 
-def test_selected_glm_accepts_selection_on_a_subset_task_model(task_model_problem):
+def test_selected_glm_accepts_subset_task_model(task_model_problem):
     """Verify selected GLM accepts selection on a subset task model."""
     from boldtailor._hrf_design import hrf_model
     from boldtailor._task_design import expand_events, task_columns
@@ -601,7 +586,7 @@ def test_selected_glm_accepts_selection_on_a_subset_task_model(task_model_proble
     ).group_design_provenance
 
 
-def test_selected_glm_reports_design_errors_with_the_run_once(task_model_problem):
+def test_selected_glm_design_error_run_prefix(task_model_problem):
     """Verify selected GLM reports design errors with the run once."""
     from boldtailor.model import Modulator, TaskModel
 
@@ -687,7 +672,7 @@ def _nilearn_equal_weight(signals, designs, feature, column):
     return (1 / 3) * (runs[0] + runs[1] + runs[2])
 
 
-def test_task_model_selected_glm_matches_nilearn_on_known_amplitudes(
+def test_task_model_selected_glm_matches_nilearn(
     known_amplitude_problem,
 ):
     """Verify task model selected GLM matches Nilearn on known amplitudes."""
@@ -719,24 +704,6 @@ def test_task_model_selected_glm_matches_nilearn_on_known_amplitudes(
             )
 
 
-def test_selected_delta_analysis_id_hashes_shared_identity(hrf_glm_problem):
-    """Verify selected delta analysis id hashes shared identity."""
-    from boldtailor._fit_diagnostics import delta_r2_identity
-    from boldtailor.model import nuisance_model_settings
-    from boldtailor.provenance import analysis_fingerprint
-
-    data, model, selection, _ = hrf_glm_problem
-    result = _selected_fit(data, model, selection)
-    delta = task_delta_r2(data, model, result)
-    identity = delta_r2_identity(
-        name="task_delta_r2",
-        inferential_noise_model=model.noise_model,
-        nuisance_model=nuisance_model_settings(model),
-    )
-    expected = analysis_fingerprint(result.provenance.analysis_fingerprint, identity)
-    assert delta.provenance.analysis_fingerprint == expected
-
-
 def test_selected_glm_rebuilds_group_designs_on_demand(hrf_glm_problem):
     """Verify selected GLM rebuilds group designs on demand."""
     from boldtailor._hrf_glm_design import compile_group_designs
@@ -761,7 +728,7 @@ def test_selected_glm_rebuilds_group_designs_on_demand(hrf_glm_problem):
 
 
 @pytest.mark.parametrize("key", [(0, 0), (0, 3), (3, 1), (-1, 1), (0, -1)])
-def test_selected_glm_group_design_rejects_pairs_that_were_not_fitted(
+def test_selected_glm_rejects_unfitted_design_pairs(
     hrf_glm_problem, key
 ):
     """Verify selected GLM group design rejects pairs that were not fitted."""

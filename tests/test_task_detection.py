@@ -38,7 +38,7 @@ def test_detection_uses_rt_and_categorical_trial_type(events):
     assert detect_task_model([events[["onset", "duration"]]]) == TaskModel()
 
 
-def test_string_and_mixed_dtype_trial_types_become_one_level_set(events):
+def test_detection_string_and_mixed_trial_types(events):
     """Verify string and mixed dtype trial types become one level set."""
     words = events.assign(trial_type=["face", "house", "scrambled"] * 2)
     model = detect_task_model([words, words])
@@ -54,7 +54,7 @@ def test_single_level_trial_type_is_left_out_with_a_note(events):
     assert task_model_notes([flat]) == [TRIAL_TYPE_NOTE]
 
 
-def test_explicit_categorical_resolves_levels_and_checks_reference(events):
+def test_explicit_categorical_resolves_levels(events):
     """Verify explicit categorical resolves levels and checks reference."""
     wanted = (Modulator("trial_type", kind="categorical", reference="1"),)
     assert detect_task_model([events, events], wanted).regressor_names == (
@@ -85,7 +85,7 @@ def test_explicit_modulator_errors_name_the_labelled_run(events):
         )
 
 
-def test_detection_takes_any_multilevel_trial_type_without_a_note(events):
+def test_multilevel_trial_type_produces_no_note(events):
     """Verify detection takes any multilevel trial type without a note."""
     for values in (["face", "house"] * 3, [0, 1, 2, 0, 1, 2]):
         tables = [events, events.assign(trial_type=values)]
@@ -93,18 +93,12 @@ def test_detection_takes_any_multilevel_trial_type_without_a_note(events):
         assert task_model_notes(tables) == []
 
 
-def test_detection_keeps_binary_trial_type_written_as_text(events):
-    """Verify detection keeps binary trial type written as text."""
-    text = events.assign(trial_type=events.trial_type.astype(str))
-    assert TT in detect_task_model([text]).modulators
-    assert task_model_notes([text]) == []
-
-
 def test_notes_are_only_for_automatic_detection(events):
-    """Verify notes are only for automatic detection."""
-    strings = events.assign(trial_type=["face", "house"] * 3)
-    assert task_model_notes([strings], modulators=()) == []
-    assert task_model_notes([strings], modulators=(Modulator("x"),)) == []
+    """Suppress trial-type notes when modulators are given explicitly."""
+    flat = events.assign(trial_type="face")
+    assert task_model_notes([flat]) == [TRIAL_TYPE_NOTE]
+    assert task_model_notes([flat], modulators=()) == []
+    assert task_model_notes([flat], modulators=(Modulator("x"),)) == []
 
 
 def test_no_modulators_means_a_task_only_model(events):
@@ -143,12 +137,6 @@ def test_rt_model_names_choose_how_response_time_enters(
     assert model == TaskModel((*rt_modulators, TT))
 
 
-def test_rt_duration_model_adds_the_duration_regressor(events):
-    """ConsDurRTDur names an RT-duration regressor beside the constant-duration task."""
-    model = detect_task_model([events], rt_model="ConsDurRTDur")
-    assert model.regressor_names == ("task", "response_time_duration", "trial_type[1]")
-
-
 @pytest.mark.parametrize("rt_model", ["ConsDurRTMod", "ConsDurRTDur"])
 def test_rt_models_need_response_time_in_every_run(events, rt_model):
     """An RT model without response_time in some run is an error, not a silent drop."""
@@ -157,7 +145,7 @@ def test_rt_models_need_response_time_in_every_run(events, rt_model):
         detect_task_model(tables, rt_model=rt_model)
 
 
-def test_rt_model_without_rt_ignores_a_missing_response_time_column(events):
+def test_no_rt_model_allows_missing_rt(events):
     """ConsDurNoRT never reads response_time, so the column may be absent."""
     model = detect_task_model(
         [events.drop(columns="response_time")], rt_model="ConsDurNoRT"

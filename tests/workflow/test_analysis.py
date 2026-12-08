@@ -66,7 +66,7 @@ def independent_ols(runs, indices, library, ids):
 
 @pytest.mark.parametrize("n_jobs", [1, 2])
 @pytest.mark.parametrize("missing_rt", [False, True])
-def test_both_glms_match_independent_ols_and_keep_spatial_order(
+def test_glms_match_independent_ols(
     four_runs, small_library, settings_for, n_jobs, caplog, capfd, missing_rt
 ):
     """Verify both GLMs match independent OLS and keep spatial order."""
@@ -115,7 +115,7 @@ def test_both_glms_match_independent_ols_and_keep_spatial_order(
             )
 
 
-def test_glm_model_and_selection_share_the_detected_task_model(
+def test_glm_and_selection_share_task_model(
     four_runs, small_library, settings_for
 ):
     """Verify GLM model and selection share the detected task model."""
@@ -176,7 +176,7 @@ def test_select_hrfs_without_rt_still_feeds_the_full_glm(
     assert np.isfinite(fitted.effects[1, :4][assigned]).all()
 
 
-def test_beta_series_without_response_time_has_no_rt_correlations(
+def test_beta_series_without_rt(
     four_runs, settings_for
 ):
     """Verify beta series without response time has no response-time correlations."""
@@ -192,7 +192,7 @@ def test_beta_series_without_response_time_has_no_rt_correlations(
     assert result.rt is None and len(result.betas) == 4
 
 
-def test_beta_series_with_an_rt_duration_model_keeps_rt_correlations(
+def test_beta_series_rt_duration_keeps_rt_check(
     four_runs, settings_for
 ):
     """Verify the descriptive beta–RT check is kept when RT enters as a duration."""
@@ -204,7 +204,7 @@ def test_beta_series_with_an_rt_duration_model_keeps_rt_correlations(
     assert result.rt is not None and set(result.rt) >= {"all"}
 
 
-def test_select_hrfs_without_splits_selects_on_all_runs_only(
+def test_select_hrfs_without_splits(
     dataset, four_runs, small_library, settings_for
 ):
     """Verify select HRFs without splits selects on all runs only."""

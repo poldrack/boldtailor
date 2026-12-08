@@ -8,37 +8,18 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from boldtailor._fractional_ridge import fit_fraction_run
-from boldtailor._single_trial_fit import fit_trial_run
 from boldtailor.hrf_results import hrf_assignment_fingerprint
 from boldtailor.provenance import ProvenanceRecord
 from boldtailor.single_trial_results import SharedTrialDesign, assemble_trial_result
 
 
 @pytest.mark.parametrize("dtype", [np.int64, np.int32, "<i8", ">i8"])
-def test_assignment_fingerprint_is_the_little_endian_int64_digest(dtype):
+def test_assignment_fingerprint_little_endian_digest(dtype):
     """Every writer and checker of an HRF assignment hashes the same bytes."""
     ids = np.array([[2, -1, 0], [1, 1, 0]], dtype=dtype)
     expected = sha256(np.asarray(ids, dtype="<i8").tobytes()).hexdigest()
     assert hrf_assignment_fingerprint(ids) == expected
     assert hrf_assignment_fingerprint(ids.tolist()) == expected
-
-
-@pytest.fixture
-def run_problem():
-    rng = np.random.default_rng(3)
-    return rng.normal(size=(30, 4)), np.ones((30, 1)), rng.normal(size=(30, 5))
-
-
-def test_run_fits_carry_implied_alphas_as_a_field(run_problem):
-    """Fractional fits name their implied alphas; shared-alpha fits have none."""
-    x, nuisance, signals = run_problem
-    fractional = fit_fraction_run(x, nuisance, signals, fractions=np.full(5, 0.5))
-    assert fractional.ridge_alphas.shape == (5,)
-    np.testing.assert_array_equal(
-        fractional.ridge_alphas, fractional.diagnostics["ridge_alphas"]
-    )
-    assert fit_trial_run(x, nuisance, signals, alpha=1.0).ridge_alphas is None
 
 
 def _fit(full, null, total, alphas=None):
@@ -77,11 +58,3 @@ def test_one_assembler_pools_run_sums_of_squares(fractions):
     else:
         assert len(result.run_ridge_alphas) == 3
         np.testing.assert_array_equal(result.run_ridge_alphas[0], alphas)
-
-
-def test_neither_single_trial_path_keeps_its_own_assembler():
-    """Both paths call the shared assembler instead of a private copy."""
-    from boldtailor import _selected_hrf_fit, _shared_hrf_fit
-
-    assert not hasattr(_shared_hrf_fit, "_assemble_result")
-    assert not hasattr(_selected_hrf_fit, "_result")

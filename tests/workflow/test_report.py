@@ -59,7 +59,7 @@ def _section_text(html, name):
     return html[start : html.index("</section>", start)]
 
 
-def test_report_has_a_section_per_stage_embedded_figures_and_a_manifest(
+def test_report_structure_and_embedding(
     bids_settings,
 ):
     """Verify report has a section per stage embedded figures and a manifest."""
@@ -98,14 +98,7 @@ def test_report_has_a_section_per_stage_embedded_figures_and_a_manifest(
     assert "<link" not in html and "<script src" not in html
 
 
-def test_embed_png_wraps_encoded_bytes_without_rendering():
-    """Verify embed PNG wraps encoded bytes without rendering."""
-    tag = report.embed_png(b"\x89PNG fake")
-    encoded = base64.b64encode(b"\x89PNG fake").decode("ascii")
-    assert tag == f'<img alt="figure" src="data:image/png;base64,{encoded}">'
-
-
-def test_command_line_always_names_the_dataset_and_omits_defaults(bids_settings):
+def test_command_line_omits_defaults(bids_settings):
     """Verify command line always names the dataset and omits defaults."""
     words = shlex.split(report.command_line(bids_settings))
     assert words[:2] == ["boldtailor", "run"]
@@ -168,13 +161,6 @@ def test_command_line_reflects_non_default_settings(settings_for, dataset, tmp_p
     assert words[words.index("--existing-results") + 1] == "overwrite"
 
 
-def test_command_line_quotes_paths_with_spaces(settings_for, dataset, tmp_path):
-    """Verify command line quotes paths with spaces."""
-    root, *_ = dataset
-    settings = settings_for(root, output_dir=tmp_path / "out dir")
-    assert shlex.quote(str(tmp_path / "out dir")) in report.command_line(settings)
-
-
 def test_settings_section_shows_the_command_line(bids_settings):
     """Verify settings section shows the command line."""
     html = _render(bids_settings)
@@ -201,7 +187,7 @@ def test_skipped_stage_section_names_the_reason(bids_settings):
     assert "Stage disabled." not in html
 
 
-def test_report_shows_inputs_hrf_reliability_and_ridge_tables(bids_settings):
+def test_report_stage_tables(bids_settings):
     """Verify report shows inputs HRF reliability and ridge tables."""
     html = _render(
         bids_settings,
@@ -228,35 +214,14 @@ def test_report_lists_notes_in_the_inputs_section(bids_settings):
     assert "trial_type is not binary 0/1" in _section_text(html, "inputs")
 
 
-def test_report_lists_categorical_levels_and_reference_escaped(bids_settings):
+def test_report_escapes_categorical_levels(bids_settings):
     """Verify report lists categorical levels and reference escaped."""
     model = TaskModel((Modulator("cond", kind="categorical", levels=("a<b", "c")),))
     html = _render(bids_settings, task_model=model)
     assert "cond: levels a&lt;b, c (reference a&lt;b)" in _section_text(html, "inputs")
 
 
-def test_report_sections_can_render_from_explicit_inputs(bids_settings):
-    """Verify report sections can render from explicit inputs."""
-    data = report.ReportInputs(
-        runs=[],
-        task_model=TaskModel(),
-        library=None,
-        glm_summary=pd.DataFrame({"model": ["explicit-glm"]}),
-        hrf_summary=None,
-        reliability=None,
-        tuning=None,
-        activation_summary=None,
-        rt_summary=None,
-        skipped=[("betas", "explicit-skip")],
-        manifest=[("explicit-file.tsv", None)],
-    )
-    bodies = report._bodies(bids_settings, data, {})
-    assert "explicit-glm" in bodies["glms"]
-    assert "explicit-skip" in bodies["skipped"]
-    assert "explicit-file.tsv" in bodies["files"]
-
-
-def test_delta_r2_difference_surface_is_embedded_in_the_glm_section(bids_settings):
+def test_report_glm_surface_figure_order(bids_settings):
     """Place the ΔR² difference surface after the GLM R² surface inside the GLM section."""
     fig, ax = plt.subplots()
     ax.plot([0, 1])

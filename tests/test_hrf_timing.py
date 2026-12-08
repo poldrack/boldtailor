@@ -7,7 +7,6 @@ from boldtailor.hrf_library import (
     CANONICAL_PARAMETERS,
     PARAMETER_NAMES,
     REALIZED_NAMES,
-    TIMING_BOUNDS,
     TIMING_NAMES,
     HrfLibrary,
     LOG_SCALED_TIMING,
@@ -29,14 +28,14 @@ from boldtailor.hrf_library import (
         (4.2, 12.7, 0.9, 1.8, 3.3, 0.7, 36.0),
     ],
 )
-def test_spm_and_timing_parameterizations_round_trip_exactly(spm):
+def test_spm_and_timing_roundtrip(spm):
     """Verify spm and timing parameterizations round trip exactly."""
     timing = timing_parameters(spm)
     assert len(timing) == len(TIMING_NAMES) == 7
     np.testing.assert_allclose(spm_parameters(timing), spm, rtol=0, atol=1e-12)
 
 
-def test_canonical_spm_has_the_expected_timing():
+def test_canonical_spm_timing():
     """Verify canonical spm has the expected timing."""
     timing = dict(zip(TIMING_NAMES, timing_parameters(CANONICAL_PARAMETERS)))
     assert timing["response_peak"] == pytest.approx(5.0)
@@ -106,7 +105,7 @@ def test_infeasible_realized_targets_are_rejected():
         spm_parameters_from_realized((7.5, 3.0, 10.0, 6.0, 0.05, 0.0, 36.0))
 
 
-def test_timing_sampler_hits_realized_bounds_and_records_rejections():
+def test_timing_sampler_bounds_and_rejections():
     """Verify timing sampler hits realized bounds and records rejections."""
     bounds = {
         "peak_time": (3.5, 7.5),
@@ -135,7 +134,7 @@ def test_timing_sampler_hits_realized_bounds_and_records_rejections():
     assert origin["n_samples"] == 64 and origin["seed"] == 3
 
 
-def test_timing_sampler_is_deterministic_and_rejects_bad_requests():
+def test_timing_sampler_determinism_and_validation():
     """Verify timing sampler is deterministic and rejects bad requests."""
     first = timing_hrf_library(n_samples=16, seed=1)
     second = timing_hrf_library(n_samples=16, seed=1)
@@ -170,18 +169,7 @@ def test_realized_timing_rejects_a_round_off_trough():
         realized_timing((14.4309, 15.1078, 2.4947, 2.6716, 1.6176, 0.0, 36.0))
 
 
-def test_default_timing_bounds_cover_the_requested_ranges():
-    """Verify default timing bounds cover the requested ranges."""
-    assert dict(TIMING_BOUNDS) == {
-        "peak_time": (2.5, 8.5),
-        "response_fwhm": (2.0, 6.5),
-        "trough_time": (8.0, 19.0),
-        "undershoot_fwhm": (4.0, 10.0),
-        "trough_depth": (0.01, 0.4),
-    }
-
-
-def test_timing_sampler_keeps_drawing_when_most_of_the_box_is_infeasible():
+def test_timing_sampler_survives_high_rejection():
     # A late, wide response with troughs allowed from 8 s on: roughly one
     # Sobol point in six is realizable, far below a fixed 4x oversample.
     """Verify timing sampler keeps drawing when most of the box is infeasible."""

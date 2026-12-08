@@ -8,7 +8,7 @@ from scipy.stats import ttest_1samp
 from boldtailor import diagnostics
 
 
-def test_trial_weighted_t_test_matches_scipy_and_preserves_inputs():
+def test_one_sample_t_matches_scipy():
     """Verify trial weighted t test matches SciPy and preserves inputs."""
     runs = [
         np.array([[1, -2, 0], [2, -5, 2]], dtype=np.float32),
@@ -27,7 +27,7 @@ def test_trial_weighted_t_test_matches_scipy_and_preserves_inputs():
         np.testing.assert_array_equal(run, original)
 
 
-def test_missing_values_and_degenerate_columns_are_explicit():
+def test_one_sample_t_missing_and_degenerate():
     """Verify missing values and degenerate columns are explicit."""
     runs = [
         np.array(
@@ -74,7 +74,7 @@ def test_correlation_removes_run_mean_confounding():
     np.testing.assert_allclose(result["per_run"], [[-1.0], [-1.0]])
 
 
-def test_matched_feature_masks_exclude_only_invalid_rt_or_beta():
+def test_correlate_rt_masks_invalid_values():
     """Verify matched feature masks exclude only invalid response-time or beta."""
     beta = np.array(
         [
@@ -103,7 +103,7 @@ def test_constant_rt_and_constant_beta_are_undefined():
     np.testing.assert_allclose(result["all"], [np.nan, 1.0], equal_nan=True)
 
 
-def test_even_run_points_are_even_only_and_centered_with_matching_mask():
+def test_even_run_points_centers_masked_even_runs():
     """Verify even run points are even only and centered with matching mask."""
     beta = [
         np.array([[100.0], [200.0], [300.0]]),
@@ -115,7 +115,7 @@ def test_even_run_points_are_even_only_and_centered_with_matching_mask():
     np.testing.assert_allclose(y, np.array([20.0, 40.0, 50.0]) - 110 / 3)
 
 
-def test_mismatched_trials_and_ambiguous_run_numbers_fail():
+def test_correlate_rt_rejects_invalid_inputs():
     """Verify mismatched trials and ambiguous run numbers fail."""
     for beta, rt, numbers in [
         ([np.ones((4, 2))], [np.ones(3)], [1]),
@@ -132,7 +132,7 @@ def test_map_names_follow_the_returned_statistics():
     assert tuple(result) == diagnostics.ONE_SAMPLE_T_NAMES
 
 
-def test_pearson_correlation_needs_three_observations_and_variance():
+def test_pearson_correlation_bounds_and_min_n():
     """Verify pearson correlation needs three observations and variance."""
     r = diagnostics.pearson_correlation(
         np.array([2.0, 2.0, 0.0, 5.0]),
@@ -143,7 +143,7 @@ def test_pearson_correlation_needs_three_observations_and_variance():
     np.testing.assert_allclose(r, [1.0, np.nan, np.nan, 1.0], equal_nan=True)
 
 
-def test_pooled_rt_correlation_requires_at_least_two_residual_df():
+def test_pooled_rt_correlation_min_residual_df():
     """Verify pooled within-run correlation is NaN when residual df is below two."""
     beta_runs = [np.array([[1.0], [2.0]]), np.array([[5.0]])]
     rt_runs = [np.array([0.5, 1.0]), np.array([0.8])]
@@ -159,7 +159,7 @@ def test_pooled_rt_correlation_requires_at_least_two_residual_df():
         min_value=1e-3, max_value=1e3, allow_nan=False, allow_infinity=False
     ),
 )
-def test_one_sample_t_is_invariant_to_positive_scaling_and_run_regrouping(seed, scale):
+def test_one_sample_t_scale_and_split_invariance(seed, scale):
     """Verify one_sample_t t-values and p-values are invariant to positive scaling and run splitting."""
     rng = np.random.default_rng(seed)
     all_betas = rng.normal(loc=0.5, scale=1.0, size=(18, 4))
@@ -196,7 +196,7 @@ def test_one_sample_t_is_invariant_to_positive_scaling_and_run_regrouping(seed, 
         min_value=1e-2, max_value=1e2, allow_nan=False, allow_infinity=False
     ),
 )
-def test_correlate_rt_is_invariant_to_run_shifts_and_positive_scaling(
+def test_correlate_rt_shift_and_scale_invariance(
     seed, beta_scale, rt_scale
 ):
     """Verify correlate_rt respects [-1, 1] and is invariant to per-run shifts and positive scaling."""

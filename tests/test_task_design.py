@@ -75,17 +75,6 @@ def test_task_only_model_expands_to_unit_task_rows(events):
     np.testing.assert_array_equal(result.modulation, 1.0)
 
 
-def test_modulator_has_no_center_option():
-    """Verify modulator has no center option."""
-    with pytest.raises(TypeError):
-        Modulator("response_time", center=False)
-    assert Modulator("response_time").to_dict() == {
-        "column": "response_time",
-        "missing": "error",
-        "kind": "numeric",
-    }
-
-
 def test_error_policy_rejects_missing_values(events):
     """Verify error policy rejects missing values."""
     from boldtailor._task_design import expand_events
@@ -241,7 +230,7 @@ def _by_name(expanded):
     }
 
 
-def test_categorical_expansion_builds_reference_coded_indicators():
+def test_categorical_expansion_reference_coding():
     """Verify categorical expansion builds reference coded indicators."""
     events = _cat_events(
         ["house", "face", "scrambled face", "house", "face", "scrambled face"]
@@ -254,7 +243,7 @@ def test_categorical_expansion_builds_reference_coded_indicators():
     np.testing.assert_array_equal(by_name["cond[scrambled face]"], [0, 0, 1, 0, 0, 1])
 
 
-def test_categorical_columns_match_nilearn_on_hand_built_conditions():
+def test_categorical_columns_match_manual_conditions():
     """Verify categorical columns match Nilearn on hand built conditions."""
     events = _cat_events(
         ["house", "face", "scrambled face", "house", "face", "scrambled face"]

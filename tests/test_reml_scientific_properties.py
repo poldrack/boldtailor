@@ -28,7 +28,7 @@ SEEDS = st.integers(0, 2**32 - 1)
 
 @PROPERTIES
 @given(SEEDS, st.integers(0, 10), st.floats(-10, 0))
-def test_known_orthogonal_energy_survives_random_projection(seed, rank, log_noise):
+def test_orthogonal_energy_survives_projection(seed, rank, log_noise):
     """Verify known orthogonal energy survives random projection."""
     rng = np.random.default_rng(seed)
     q, _ = np.linalg.qr(rng.normal(size=(12, 12)))
@@ -68,7 +68,7 @@ def _dense_value(signal, spectrum, ratio):
 
 @PROPERTIES
 @given(SEEDS, st.integers(0, 12), st.floats(-5, 5))
-def test_pooled_likelihood_and_score_match_independent_covariance(
+def test_pooled_criterion_and_slope_match_dense(
     seed, rank, log_ratio
 ):
     """Verify pooled likelihood and score match independent covariance."""
@@ -93,7 +93,7 @@ def test_pooled_likelihood_and_score_match_independent_covariance(
 
 @PROPERTIES
 @given(SEEDS, st.integers(1, 12))
-def test_searched_likelihood_beats_independent_feasible_points(seed, rank):
+def test_minimize_ratio_beats_feasible_grid(seed, rank):
     """Verify searched likelihood beats independent feasible points."""
     terms, signal, spectrum = _diagonal_problem(seed, rank)
     optimum = minimize_ratio(terms)
@@ -110,7 +110,7 @@ def test_searched_likelihood_beats_independent_feasible_points(seed, rank):
     st.floats(-6, 6),
     st.sampled_from(["common", "different", "missing"]),
 )
-def test_confounding_requires_full_rank_and_a_common_group_scale(
+def test_confounding_rank_and_scale_conditions(
     n1, n2, exponent, kind
 ):
     """Verify confounding requires full rank and a common group scale."""
@@ -125,7 +125,7 @@ def test_confounding_requires_full_rank_and_a_common_group_scale(
 
 @PROPERTIES
 @given(SEEDS, st.integers(4, 24), st.floats(-0.9, 0.9))
-def test_ar1_moment_polynomials_match_dense_restricted_traces(seed, n, rho):
+def test_ar1_moments_match_dense_traces(seed, n, rho):
     """Verify AR(1) moment polynomials match dense restricted traces."""
     rng = np.random.default_rng(seed)
     rank = int(rng.integers(0, n))
@@ -153,7 +153,7 @@ def test_unprojected_ar1_curve_recovers_known_rho(n, rho):
 
 @PROPERTIES
 @given(SEEDS, st.integers(1, 14), st.floats(-0.7, 0.7))
-def test_reml_is_invariant_to_ar1_time_reversal_at_high_rank(seed, rank, rho):
+def test_reml_invariant_to_ar1_time_reversal(seed, rank, rho):
     """Verify REML is invariant to AR(1) time reversal at high rank."""
     rng = np.random.default_rng(seed)
     fixed = rng.normal(size=(16, 2))

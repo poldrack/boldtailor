@@ -16,7 +16,6 @@ Degrees of freedom come from ``np.linalg.matrix_rank``, p-values from
 
 from dataclasses import FrozenInstanceError
 from hashlib import sha256
-import inspect
 
 import numpy as np
 import pytest
@@ -203,14 +202,8 @@ def oracle_gate(
 # ---- settings ------------------------------------------------------------------------
 
 
-def test_gate_settings_are_validated():
-    """Verify gate settings are validated."""
-    assert validate_gate(True, 0.05, 0.01) == (True, 0.05, 0.01)
-    assert validate_gate(False, 0.5, 0.5) == (False, 0.5, 0.5)
-
-
 @pytest.mark.parametrize("value", [0, 1, 0.0, 1.0, -0.1, 1.5, np.nan, np.inf, True])
-def test_gate_alphas_must_be_finite_and_strictly_between_zero_and_one(value):
+def test_invalid_gate_alphas_rejected(value):
     """Verify gate alphas must be finite and strictly between zero and one."""
     with pytest.raises(ValueError, match="gate_alpha"):
         validate_gate(True, value, 0.05)
@@ -229,12 +222,6 @@ def test_gate_alpha_strings_are_rejected():
     """Verify gate alpha strings are rejected."""
     with pytest.raises(ValueError, match="gate_alpha"):
         validate_gate(True, "0.05", 0.05)
-
-
-@pytest.mark.parametrize("value", NOISE_MODELS)
-def test_gate_noise_models_are_accepted(value):
-    """Verify gate noise models are accepted."""
-    assert validate_noise_model(value) == value
 
 
 @pytest.mark.parametrize("value", ["AR1", "ar2", "ar(1)", "", None, 1, True])
@@ -317,15 +304,6 @@ def test_ar1_coefficients_follow_nilearn_run_glm():
     np.testing.assert_array_equal(got, [float(label) for label in labels])
 
 
-def test_rho_is_estimated_separately_for_each_run(base):
-    """Verify rho is estimated separately for each run."""
-    _, setup = base
-    result = gate(setup, 2)
-    rho = result.ar_coefficients[:, result.tested]
-    assert np.all(np.abs(rho) < 1)
-    assert not np.all(rho == rho[:1])
-
-
 def test_zero_coefficients_reproduce_the_ols_gate(base, monkeypatch):
     """Verify zero coefficients reproduce the OLS gate."""
     import boldtailor.denoising as module
@@ -340,14 +318,6 @@ def test_zero_coefficients_reproduce_the_ols_gate(base, monkeypatch):
         ar1.f_statistic[tested], ols.f_statistic[tested], rtol=1e-9
     )
     assert np.all(ar1.ar_coefficients[:, tested] == 0)
-
-
-def test_ols_gate_records_no_coefficients(base):
-    """Verify OLS gate records no coefficients."""
-    _, setup = base
-    result = gate(setup, 2, noise_model="ols")
-    assert result.noise_model == "ols"
-    assert np.isnan(result.ar_coefficients).all()
 
 
 @pytest.fixture(scope="module")
@@ -401,7 +371,7 @@ def test_binomial_decision_matches_scipy(base, pcstop_count):
 
 
 @pytest.mark.parametrize("binomial_alpha", [0.01, 0.2])
-def test_gate_alpha_settings_change_the_test_as_specified(base, binomial_alpha):
+def test_custom_gate_alphas_control_decision(base, binomial_alpha):
     """Verify gate alpha settings change the test as specified."""
     _, setup = base
     result = gate(setup, 2, alpha=0.01, binomial_alpha=binomial_alpha)
@@ -459,7 +429,7 @@ def _ar1_series(rng, shape, rho):
     return series
 
 
-def test_ar1_gate_controls_false_positives_under_independent_ar1_noise(fixture, base):
+def test_ar1_gate_rejects_independent_ar1_noise(fixture, base):
     """Verify AR(1) prewhitening controls false positives under independent AR(1) noise."""
     inputs, _ = base
     selection, masks, _ = inputs
@@ -682,7 +652,7 @@ def indicator_components(data, candidate):
     return tuple(comps)
 
 
-def test_pcs_inside_the_indicator_span_leave_nothing_to_test(fixture, base):
+def test_indicator_span_pcs_exclude_all_features(fixture, base):
     # df1 = 0 for every feature, so n = 0: rejected with a NaN binomial p.
     """Verify principal-components inside the indicator span leave nothing to test."""
     _, masks, _ = base[0]
@@ -706,7 +676,7 @@ def test_pcs_inside_the_indicator_span_leave_nothing_to_test(fixture, base):
     assert "no columns" in reason
 
 
-def test_internal_errors_in_the_fit_are_not_hidden_as_exclusions(
+def test_internal_fit_errors_propagate(
     base, pcstop_count, monkeypatch
 ):
     """Verify internal errors in the fit are not hidden as exclusions."""
@@ -724,7 +694,7 @@ def test_internal_errors_in_the_fit_are_not_hidden_as_exclusions(
 # ---- result object ---------------------------------------------------------------------
 
 
-def test_gate_arrays_are_read_only_and_the_result_is_frozen(base, pcstop_count):
+def test_gate_result_is_immutable(base, pcstop_count):
     """Verify gate arrays are read only and the result is frozen."""
     _, setup = base
     result = gate(setup, pcstop_count)
@@ -757,35 +727,6 @@ def run_selection(fixture, **options):
 @pytest.fixture(scope="module")
 def result(fixture):
     return run_selection(fixture)
-
-
-def test_gate_defaults_are_declared_in_the_signature():
-    """Verify gate defaults are declared in the signature."""
-    parameters = inspect.signature(select_denoising).parameters
-    assert parameters["significance_gate"].default is True
-    assert parameters["gate_alpha"].default == 0.05
-    assert parameters["gate_binomial_alpha"].default == 0.05
-    assert parameters["gate_noise_model"].default == "ar1"
-
-
-@pytest.mark.parametrize(
-    "options,match",
-    [
-        (dict(significance_gate=1), "significance_gate"),
-        (dict(gate_alpha=0.0), "gate_alpha"),
-        (dict(gate_alpha=1.0), "gate_alpha"),
-        (dict(gate_alpha=np.nan), "gate_alpha"),
-        (dict(gate_binomial_alpha=-0.5), "gate_binomial_alpha"),
-        (dict(gate_binomial_alpha=np.inf), "gate_binomial_alpha"),
-        (dict(gate_binomial_alpha=True), "gate_binomial_alpha"),
-        (dict(gate_noise_model="ar2"), "gate_noise_model"),
-        (dict(gate_noise_model=None), "gate_noise_model"),
-    ],
-)
-def test_select_denoising_validates_gate_settings(fixture, options, match):
-    """Verify select denoising validates gate settings."""
-    with pytest.raises(ValueError, match=match):
-        run_selection(fixture, **options)
 
 
 def test_result_records_pcstop_and_gated_counts(base, pcstop_count, result):

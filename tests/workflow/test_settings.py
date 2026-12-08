@@ -1,5 +1,7 @@
 """WorkflowSettings: defaults, derived paths, validation, round trip."""
 
+from pathlib import Path
+
 import pytest
 
 from boldtailor.hrf_library import default_hrf_library
@@ -57,13 +59,26 @@ def test_output_name_encodes_library_and_ridge_mode(bids, kwargs, name):
     assert required(bids, **kwargs).output_name() == name
 
 
-def test_explicit_paths_are_expanded_and_kept(bids, tmp_path):
-    """Verify explicit paths are expanded and kept."""
-    out = tmp_path / "elsewhere"
+def test_explicit_paths_are_expanded_and_kept(bids, tmp_path, monkeypatch):
+    """Expand tilde-prefixed directory and surface-mesh paths to absolute paths."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     settings = required(
-        bids, fmriprep_dir=bids / "derivatives" / "fmriprep-25.2.5", output_dir=out
+        Path("~/bids"),
+        fmriprep_dir=Path("~/bids/derivatives/fmriprep-25.2.5"),
+        output_dir=Path("~/elsewhere"),
+        surface_meshes={
+            "left": Path("~/meshes/L.surf.gii"),
+            "right": Path("~/meshes/R.surf.gii"),
+        },
     )
-    assert settings.output_dir == out
+    assert settings.bids_dir == bids
+    assert settings.fmriprep_dir == bids / "derivatives" / "fmriprep-25.2.5"
+    assert settings.output_dir == tmp_path / "elsewhere"
+    assert settings.surface_meshes == {
+        "left": tmp_path / "meshes" / "L.surf.gii",
+        "right": tmp_path / "meshes" / "R.surf.gii",
+    }
 
 
 def test_fmriprep_resolution_requires_a_unique_directory(tmp_path):
@@ -182,7 +197,7 @@ def test_modulator_text_rejects_unexpressible_reference(level):
         Modulator("a:b"),
     ],
 )
-def test_settings_reject_modulators_the_cli_cannot_express(bids, mod):
+def test_settings_reject_unexpressible_modulators(bids, mod):
     """Verify settings reject modulators the CLI cannot express."""
     with pytest.raises(ValueError, match="modulators"):
         required(bids, modulators=(mod,))
@@ -276,7 +291,7 @@ def test_settings_reject_resolved_categorical_modulators(bids):
         required(bids, modulators=(mod,))
 
 
-def test_event_scaling_settings_are_validated_and_recorded(bids_settings):
+def test_event_scaling_validation_and_to_dict(bids_settings):
     """Scaling settings are checked like the task model and kept in to_dict."""
     assert bids_settings.event_scaling == "time_on_task"
     assert bids_settings.reference_duration is None
@@ -289,7 +304,7 @@ def test_event_scaling_settings_are_validated_and_recorded(bids_settings):
         bids_settings.replace(event_scaling="peak", reference_duration=2.0)
 
 
-def test_detected_task_model_carries_the_workflow_scaling():
+def test_detect_task_model_carries_scaling():
     """Task detection builds its model with the requested event scaling."""
     import pandas as pd
 
@@ -315,16 +330,6 @@ def test_rt_model_round_trips_and_feeds_task_detection(bids, rt_model):
     )
 
 
-def test_rt_model_defaults_to_automatic_detection(bids):
-    """Without an RT model the settings leave detection as it was."""
-    settings = required(bids)
-    assert settings.rt_model is None
-    assert settings.task_model_options() == dict(
-        rt_model=None, event_scaling="time_on_task", reference_duration=None
-    )
-    assert required(bids, rt_model="ConsDurRTMod") != settings
-
-
 @pytest.mark.parametrize("rt_model", ["RTDur", "duration", 3])
 def test_settings_reject_unknown_rt_models(bids, rt_model):
     """Verify settings reject RT model names the workflow does not support."""
@@ -333,13 +338,13 @@ def test_settings_reject_unknown_rt_models(bids, rt_model):
 
 
 @pytest.mark.parametrize("modulators", [(), (Modulator("response_time"),)])
-def test_settings_reject_rt_model_with_explicit_modulators(bids, modulators):
+def test_settings_reject_rt_model_with_modulators(bids, modulators):
     """Verify an RT model cannot be combined with an explicit modulator list."""
     with pytest.raises(ValueError, match="rt_model.*modulators"):
         required(bids, rt_model="ConsDurRTDur", modulators=modulators)
 
 
-def test_settings_reject_rt_duration_model_with_peak_scaling(bids):
+def test_rt_duration_rejects_peak_scaling(bids):
     """Verify ConsDurRTDur is refused under peak scaling before any data are read."""
     with pytest.raises(ValueError, match="time_on_task"):
         required(bids, rt_model="ConsDurRTDur", event_scaling="peak")

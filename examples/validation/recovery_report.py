@@ -27,11 +27,11 @@ WRAPPED = (
     "score_ridge_candidates",
 )
 TESTS = (
-    recovery.test_fractional_cv_prefers_shrinkage_when_trials_overlap_and_noise_is_high,
-    recovery.test_fractional_cv_selects_ols_when_noise_is_negligible,
-    recovery.test_shared_alpha_cv_prefers_a_positive_penalty_under_high_noise,
-    recovery.test_hrf_selection_recovers_the_generating_kernel_under_ar1_noise,
-    recovery.test_hrf_selection_keeps_canonical_when_truth_is_canonical,
+    recovery.test_fractional_cv_shrinks_under_high_noise,
+    recovery.test_fractional_cv_selects_ols_at_low_noise,
+    recovery.test_shared_alpha_cv_shrinks_under_high_noise,
+    recovery.test_hrf_selection_recovers_kernels_under_ar1,
+    recovery.test_hrf_selection_keeps_canonical_truth,
 )
 HRF_TRUE_IDS = np.array([0, 1, 2, 3, 2, 1, 0, 3])
 

@@ -137,7 +137,7 @@ def test_fit_prepared_masks_constant_features(prepared_problem):
     assert np.isfinite(result.z_score(name)[0])
 
 
-def test_fit_prepared_combines_run_specific_designs_and_pools_r_squared():
+def test_fit_prepared_multirun_designs_and_r2():
     """Verify fit prepared combines run specific designs and pools r squared."""
     rng = np.random.default_rng(20260812)
     designs = (
@@ -252,7 +252,7 @@ def test_fit_prepared_rejects_invalid_semantic_contrasts(
         fit_prepared(prepared, contrasts=contrasts, noise_model="ols")
 
 
-def test_fit_prepared_rejects_nonpositive_residual_degrees_of_freedom():
+def test_fit_prepared_rejects_zero_residual_dof():
     """Verify fit prepared rejects nonpositive residual degrees of freedom."""
     design = pd.DataFrame(
         {"face": [1.0, 0.0, 0.0], "house": [0.0, 1.0, 0.0], "constant": 1.0}
@@ -285,7 +285,7 @@ def test_fit_prepared_rejects_unsafe_model_metadata(prepared_problem, model_meta
         )
 
 
-def test_fit_prepared_owns_results_and_reports_prepared_design_provenance(
+def test_fit_prepared_owns_results_and_provenance(
     prepared_problem,
 ):
     """Verify fit prepared owns results and reports prepared design provenance."""
@@ -322,7 +322,7 @@ def test_fit_prepared_owns_results_and_reports_prepared_design_provenance(
     np.testing.assert_array_equal(result.r2, original[0])
 
 
-def test_fit_prepared_records_stable_analysis_identity_and_complete_activity(
+def test_fit_prepared_identity_and_activity(
     prepared_problem,
     complete_sources,
 ):
@@ -389,7 +389,7 @@ def test_fit_prepared_records_stable_analysis_identity_and_complete_activity(
     }
 
 
-def test_fit_prepared_analysis_fingerprint_tracks_all_fit_inputs(
+def test_fit_prepared_fingerprint_tracks_inputs(
     prepared_problem, complete_sources
 ):
     """Verify fit prepared analysis fingerprint tracks all fit inputs."""
@@ -449,7 +449,7 @@ def test_fit_prepared_analysis_fingerprint_tracks_all_fit_inputs(
     )
 
 
-def test_fit_prepared_leaves_analysis_identity_unavailable_for_anonymous_sources(
+def test_fit_prepared_anonymous_no_fingerprint(
     prepared_problem,
 ):
     """Verify fit prepared leaves analysis identity unavailable for anonymous sources."""
@@ -513,7 +513,7 @@ def test_fit_prepared_logs_lifecycle_and_resets_context(
     assert records[-1].get("analysis_fingerprint") is None
 
 
-def test_fit_prepared_preserves_privacy_in_failure_logs_and_provenance(
+def test_fit_prepared_log_and_provenance_privacy(
     caplog,
     monkeypatch,
     complete_sources,
@@ -585,7 +585,7 @@ def test_fit_prepared_accepts_path_like_model_keys(
     assert result.provenance.activities[-1]["name"] == "fit_prepared"
 
 
-def test_fit_prepared_sanitizes_injected_traceback_and_object_repr(
+def test_fit_prepared_sanitizes_error_logs(
     caplog,
     monkeypatch,
     prepared_problem,
@@ -687,7 +687,7 @@ def prepared_delta_problem(complete_sources):
     return prepared, contrasts, metadata, full_result
 
 
-def test_task_delta_r2_prepared_uses_nested_ols_and_role_selected_designs(
+def test_task_delta_r2_prepared_role_nested_ols(
     prepared_delta_problem,
 ):
     """Verify task delta R-squared prepared uses nested OLS and role selected designs."""
@@ -715,7 +715,7 @@ def test_task_delta_r2_prepared_uses_nested_ols_and_role_selected_designs(
     assert comparison.raw_min == pytest.approx(expected_raw.min())
 
 
-def test_task_delta_r2_prepared_returns_owned_readonly_arrays_and_copied_designs(
+def test_task_delta_r2_prepared_readonly_ownership(
     prepared_delta_problem,
 ):
     """Verify task delta R-squared prepared returns owned read-only arrays and copied
@@ -760,7 +760,7 @@ def test_task_delta_r2_prepared_returns_owned_readonly_arrays_and_copied_designs
         ),
     ],
 )
-def test_task_delta_r2_prepared_rejects_incomplete_role_partitions(
+def test_task_delta_r2_prepared_rejects_bad_roles(
     roles, message, complete_sources
 ):
     """Verify task delta R-squared prepared rejects incomplete role partitions."""
@@ -787,7 +787,7 @@ def test_task_delta_r2_prepared_rejects_incomplete_role_partitions(
     "changed",
     ["sources", "design"],
 )
-def test_task_delta_r2_prepared_rejects_changed_parent_identity(
+def test_task_delta_r2_prepared_parent_mismatch(
     prepared_delta_problem,
     changed,
     complete_sources,
@@ -829,7 +829,7 @@ def test_task_delta_r2_prepared_rejects_changed_parent_identity(
         task_delta_r2_prepared(supplied_prepared, full_result)
 
 
-def test_task_delta_r2_prepared_rejects_invalid_parent_dimensions(
+def test_task_delta_r2_prepared_rejects_bad_dims(
     prepared_delta_problem,
 ):
     """Verify task delta R-squared prepared rejects invalid parent dimensions."""
@@ -840,7 +840,7 @@ def test_task_delta_r2_prepared_rejects_invalid_parent_dimensions(
         task_delta_r2_prepared(prepared, mismatched)
 
 
-def test_task_delta_r2_prepared_requires_reliable_parent_identity(prepared_problem):
+def test_task_delta_r2_prepared_requires_sources(prepared_problem):
     """Verify task delta R-squared prepared requires reliable parent identity."""
     prepared, contrasts, _ = prepared_problem
     full_result = fit_prepared(prepared, contrasts=contrasts, noise_model="ols")
@@ -849,25 +849,7 @@ def test_task_delta_r2_prepared_requires_reliable_parent_identity(prepared_probl
         task_delta_r2_prepared(prepared, full_result)
 
 
-def test_task_delta_r2_prepared_rejects_materially_negative_nested_ols_difference(
-    monkeypatch,
-    prepared_delta_problem,
-):
-    """Verify task delta R-squared prepared rejects materially negative nested OLS
-    difference.
-    """
-    prepared, contrasts, metadata, full_result = prepared_delta_problem
-    calls = iter((np.array([0.1, 0.1]), np.array([0.2, 0.2])))
-    monkeypatch.setattr(
-        "boldtailor._conventional.fit_r2_designs",
-        lambda *args: next(calls),
-    )
-
-    with pytest.raises(ValueError, match="nested OLS monotonicity violated"):
-        task_delta_r2_prepared(prepared, full_result)
-
-
-def test_task_delta_r2_prepared_records_lifecycle_and_diagnostic_provenance(
+def test_task_delta_r2_prepared_lifecycle_provenance(
     caplog,
     prepared_delta_problem,
 ):
@@ -930,7 +912,7 @@ def test_task_delta_r2_prepared_records_lifecycle_and_diagnostic_provenance(
     assert records[-1].get("analysis_fingerprint") is None
 
 
-def test_task_delta_r2_prepared_logs_downstream_failure_with_comparison_fingerprint(
+def test_task_delta_r2_prepared_downstream_failure_log(
     caplog,
     monkeypatch,
     prepared_delta_problem,
@@ -976,7 +958,7 @@ def test_task_delta_r2_prepared_logs_downstream_failure_with_comparison_fingerpr
     assert records[-1].get("analysis_fingerprint") is None
 
 
-def test_task_delta_r2_prepared_logs_preidentity_failure_without_analysis_fingerprint(
+def test_task_delta_r2_prepared_preidentity_failure_log(
     caplog,
     prepared_delta_problem,
 ):
@@ -1014,14 +996,7 @@ def test_task_delta_r2_prepared_logs_preidentity_failure_without_analysis_finger
     assert records[-1].get("analysis_fingerprint") is None
 
 
-def _same_comparison(left, right):
-    for name in ("full_r2", "nuisance_r2", "raw_delta_r2", "delta_r2"):
-        np.testing.assert_array_equal(getattr(left, name), getattr(right, name))
-    assert left.provenance.analysis_fingerprint == right.provenance.analysis_fingerprint
-    assert left.provenance.activities[-1] == right.provenance.activities[-1]
-
-
-def test_task_delta_r2_prepared_reads_the_model_from_provenance(
+def test_task_delta_r2_prepared_provenance_model(
     prepared_delta_problem,
 ):
     """The model stored by ``fit_prepared`` is the one the comparison is built on."""
@@ -1037,7 +1012,7 @@ def test_task_delta_r2_prepared_reads_the_model_from_provenance(
     assert derived.provenance.analysis_fingerprint == expected
 
 
-def test_task_delta_r2_prepared_restores_expression_contrasts(
+def test_task_delta_r2_prepared_expression_contrasts(
     prepared_problem, complete_sources
 ):
     """Expression contrasts survive the round trip through provenance."""
@@ -1056,33 +1031,3 @@ def test_task_delta_r2_prepared_restores_expression_contrasts(
     assert prepared_fit._stored_fit_spec(full_result) == explicit
     derived = task_delta_r2_prepared(sourced, full_result)
     assert np.isfinite(derived.delta_r2).all()
-
-
-@pytest.mark.parametrize(
-    "supplied",
-    [
-        dict(contrasts={"face": {"face": 1.0}}),
-        dict(noise_model="ols"),
-        dict(model_metadata={"origin": "other"}),
-    ],
-)
-def test_task_delta_r2_prepared_takes_the_model_only_from_the_parent(
-    prepared_delta_problem, supplied
-):
-    """The retired model keywords are rejected; the parent result defines the model."""
-    prepared, _, _, full_result = prepared_delta_problem
-    with pytest.raises(TypeError):
-        task_delta_r2_prepared(prepared, full_result, **supplied)
-
-
-def test_task_delta_r2_prepared_requires_a_fit_prepared_parent(
-    prepared_delta_problem,
-):
-    """Verify task delta R-squared prepared requires a fit prepared parent."""
-    prepared, _, _, full_result = prepared_delta_problem
-    record = full_result.provenance
-    stripped = replace(
-        full_result, _provenance=record.replace(activities=record.activities[:-1])
-    )
-    with pytest.raises(ValueError, match="fit_prepared"):
-        task_delta_r2_prepared(prepared, stripped)

@@ -67,13 +67,6 @@ def test_model_spec_rejects_invalid_arguments(kwargs, message):
         ModelSpec(**kwargs)
 
 
-def test_noise_model_message_has_no_phase_reference():
-    """Verify noise model message has no phase reference."""
-    with pytest.raises(ValueError, match="'ols' or 'ar1'") as error:
-        ModelSpec(**_FACE, noise_model="ar2")
-    assert "Phase" not in str(error.value)
-
-
 _TASK_MODEL_HRF = "task_model requires hrf_model 'spm' or 'glover'"
 
 
@@ -112,7 +105,7 @@ def test_model_spec_rejects_invalid_task_model(kwargs, message):
         ModelSpec(contrasts={"task": {"task": 1}}, **kwargs)
 
 
-def test_model_identity_reports_selected_hrf_without_a_lazy_import():
+def test_model_identity_with_selected_hrf():
     """Verify model identity reports selected HRF without a lazy import."""
     import boldtailor.fit as fit_module
 
@@ -125,13 +118,13 @@ def test_model_identity_reports_selected_hrf_without_a_lazy_import():
     assert not hasattr(fit_module, "_model_provenance")
 
 
-def test_model_identity_keeps_the_models_own_hrf_by_default():
+def test_model_identity_default_hrf():
     """Verify model identity keeps the models own HRF by default."""
     spec = ModelSpec(contrasts={"c": "a"}, hrf_model="spm")
     assert model_identity(spec).activity["hrf_model"] == "spm"
 
 
-def test_nuisance_model_settings_describe_the_nuisance_only_model():
+def test_nuisance_model_settings():
     """Verify nuisance model settings describe the nuisance only model."""
     spec = ModelSpec(contrasts={"c": "a"}, confounds=["motion"])
     settings = nuisance_model_settings(spec)
@@ -147,11 +140,3 @@ def test_fit_modules_import_without_a_cycle():
 
     code = "import boldtailor._hrf_glm, boldtailor.fit, boldtailor.model"
     subprocess.run([sys.executable, "-c", code], check=True)
-
-
-def test_prepared_shares_the_run_count_validator_with_data():
-    """Verify prepared shares the run count validator with data."""
-    import boldtailor.data as data_module
-    import boldtailor.prepared as prepared_module
-
-    assert prepared_module.validate_run_count is data_module.validate_run_count

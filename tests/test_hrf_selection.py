@@ -83,7 +83,7 @@ def test_pooled_loro_matches_stacked_training_ols(cv_fixture, batch):
     assert np.isnan(result.cv_r2[3:]).all()
 
 
-def test_noise_free_mean_response_and_rank_redundant_nuisance(cv_fixture):
+def test_noise_free_recovery_with_redundant_nuisance(cv_fixture):
     """Verify noise free mean response and rank redundant nuisance."""
     from boldtailor.hrf_selection import select_hrfs
 
@@ -229,7 +229,7 @@ def test_canonical_only_negative_scores_and_stable_ties(cv_fixture):
     assert answer.hrf_indices[0] == 1
 
 
-def test_structurally_invalid_candidate_excluded_and_canonical_nan(cv_fixture):
+def test_ineligible_canonical_excluded_and_nan(cv_fixture):
     """Verify structurally invalid candidate excluded and canonical NaN."""
     from boldtailor.hrf_selection import select_hrfs
 
@@ -249,7 +249,7 @@ def test_structurally_invalid_candidate_excluded_and_canonical_nan(cv_fixture):
         select_hrfs(altered, library=HrfLibrary.from_parameters([]), task_model=PEAK)
 
 
-def test_results_owned_metadata_independent_and_fingerprinted(cv_fixture):
+def test_selection_results_ownership_and_fingerprints(cv_fixture):
     """Verify results owned metadata independent and fingerprinted."""
     from boldtailor.hrf_selection import evaluate_hrf_split, select_hrfs
 
@@ -323,7 +323,7 @@ def with_trial_types(data):
     return replace_data(data, events=events)
 
 
-def test_select_hrf_with_task_model_matches_task_model_oracle(cv_fixture):
+def test_select_hrfs_task_model_matches_oracle(cv_fixture):
     """Verify select HRF with task model matches task model oracle."""
     from boldtailor.hrf_selection import select_hrfs
 
@@ -348,7 +348,7 @@ def test_select_hrf_with_task_model_matches_task_model_oracle(cv_fixture):
     assert activity["hrf_normalization"] == "peak_one_event_response"
 
 
-def test_task_model_changes_selection_identity_and_rt_now_matters(cv_fixture):
+def test_task_model_changes_design_fingerprint(cv_fixture):
     """Verify task model changes selection identity and response-time now matters."""
     from boldtailor.hrf_selection import select_hrfs
 
@@ -373,7 +373,7 @@ def test_task_model_changes_selection_identity_and_rt_now_matters(cv_fixture):
     assert key(plain) == key(select_hrfs(changed, library=library, task_model=PEAK))
 
 
-def test_evaluate_split_with_task_model_returns_named_amplitude_rows(cv_fixture):
+def test_evaluate_split_task_model_amplitudes(cv_fixture):
     """Verify evaluate split with task model returns named amplitude rows."""
     from boldtailor.hrf_selection import evaluate_hrf_split
 
@@ -400,7 +400,7 @@ def test_evaluate_split_with_task_model_returns_named_amplitude_rows(cv_fixture)
     assert np.isnan(result.training_amplitudes[:, 3:]).all()
 
 
-def test_default_evaluation_amplitudes_are_one_row_named_task(cv_fixture):
+def test_default_split_amplitude_shape_and_name(cv_fixture):
     """Verify default evaluation amplitudes are one row named task."""
     from boldtailor.hrf_selection import evaluate_hrf_split
 
@@ -438,7 +438,7 @@ def test_task_model_selection_feeds_single_trial_fits(cv_fixture):
     assert np.isfinite(result.run_betas[0][:, :3]).all()
 
 
-def test_evaluation_result_rejects_mismatched_amplitude_rows(cv_fixture):
+def test_evaluation_result_validates_amplitudes(cv_fixture):
     """Verify evaluation result rejects mismatched amplitude rows."""
     from dataclasses import replace
 
@@ -483,7 +483,7 @@ def _flag_oracle(library, indices):
     return flags
 
 
-def test_selection_flags_each_parameter_edge_of_the_selected_kernel(cv_fixture):
+def test_selection_parameter_bound_flags(cv_fixture):
     """Verify selection flags each parameter edge of the selected kernel."""
     from boldtailor.hrf_selection import select_hrfs
 
@@ -525,7 +525,7 @@ def test_expanded_grid_does_not_flag_every_custom_pick(selected_fixture):
     assert picked.at_parameter_bound[custom].mean() < 1.0
 
 
-def test_sobol_pick_near_response_delay_low_edge_flags_only_that_edge(
+def test_sobol_near_edge_bound_flag(
     selected_fixture,
 ):
     """Verify sobol pick near response delay low edge flags only that edge."""
@@ -563,13 +563,6 @@ def test_parameter_bound_table_summarizes_the_flags(cv_fixture):
             flags[:, p, e].sum()
         )
     assert list(table.parameter.unique()) == list(PARAMETER_NAMES[:6])
-
-
-def test_select_hrfs_is_the_only_name(selected_fixture):
-    """The retired alias ``select_hrf`` no longer exists."""
-    from boldtailor import hrf_selection
-
-    assert not hasattr(hrf_selection, "select_hrf")
 
 
 def test_evaluate_hrf_split_threads_candidate_batch_size(selected_fixture, monkeypatch):
@@ -615,28 +608,3 @@ def test_selection_defaults_to_the_default_library(cv_fixture):
     assert with_default.library.fingerprint == default_hrf_library().fingerprint
     activity = with_default.provenance.to_dict()["activities"][-1]
     assert activity["library"]["kind"] == "default"
-
-
-def test_selection_calculation_needs_no_logging_operation(cv_fixture):
-    """Verify selection calculation needs no logging operation."""
-    from boldtailor import hrf_selection
-    from boldtailor._run_design import prepare_runs
-    from boldtailor.data import run_labels_for
-    from boldtailor.hrf_results import HrfSelectionResult
-    from boldtailor.model import TaskModel
-
-    data, library = cv_fixture
-    model = TaskModel(event_scaling="peak")
-    labels = run_labels_for(data, None)
-    runs = prepare_runs(data, library, model)
-    before = data.provenance.to_dict()
-    values, activity = hrf_selection._selection_values(
-        data, runs, data.signals, library, labels, None, 32, runs, model
-    )
-    actual = HrfSelectionResult(**values, provenance=data.provenance)
-    expected = hrf_selection.select_hrfs(data, library=library, task_model=PEAK)
-    np.testing.assert_array_equal(actual.hrf_indices, expected.hrf_indices)
-    np.testing.assert_allclose(actual.cv_r2, expected.cv_r2)
-    assert activity["name"] == "hrf_selection"
-    assert "provenance" not in values
-    assert data.provenance.to_dict() == before

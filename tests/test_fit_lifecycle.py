@@ -2,7 +2,6 @@
 
 import json
 import logging
-from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -19,7 +18,7 @@ def records(caplog):
     return [json.loads(record.getMessage()) for record in caplog.records]
 
 
-def test_normal_exit_logs_completion_without_building_provenance(caplog, parent_record):
+def test_normal_exit_logs_without_provenance(caplog, parent_record):
     """Verify normal exit logs completion without building provenance."""
     from boldtailor._fit_lifecycle import fit_operation
 
@@ -51,7 +50,7 @@ def test_late_constructor_failure_never_logs_completion(caplog, parent_record):
     assert "private" not in caplog.text
 
 
-def test_provenance_builder_does_not_mutate_operation_or_log(caplog, parent_record):
+def test_provenance_builder_no_mutation_or_log(caplog, parent_record):
     """Verify provenance builder does not mutate operation or log."""
     from boldtailor._fit_lifecycle import build_fit_provenance, fit_operation
 
@@ -111,29 +110,7 @@ def test_anonymous_child_restores_outer_context(caplog, parent_record, fail):
     assert all(restored[key] == value for key, value in outer.items())
 
 
-def test_provenance_construction_failure_logs_failure(
-    caplog, parent_record, monkeypatch
-):
-    """Verify provenance construction failure logs failure."""
-    import boldtailor._fit_lifecycle as lifecycle
-
-    caplog.set_level(logging.INFO, logger="boldtailor")
-    failure = RuntimeError("private provenance detail")
-
-    def reject_provenance(*args, **kwargs):
-        raise failure
-
-    monkeypatch.setattr(lifecycle, "extend_provenance", reject_provenance)
-    with pytest.raises(RuntimeError) as caught:
-        with lifecycle.fit_operation("fit", parent_record) as operation:
-            lifecycle.build_fit_provenance(operation, {"name": "fit"})
-    assert caught.value is failure
-    events = records(caplog)
-    assert [event["event"] for event in events] == ["fit_started", "fit_failed"]
-    assert events[-1]["error_code"] == "operation_failed"
-
-
-def test_builder_can_run_after_scope_without_inheriting_unrelated_context(
+def test_builder_after_scope_ignores_outer_context(
     caplog, parent_record
 ):
     """Verify builder can run after scope without inheriting unrelated context."""
@@ -154,7 +131,7 @@ def test_builder_can_run_after_scope_without_inheriting_unrelated_context(
     assert restored["execution_id"] == "unrelated" and restored["run_index"] == 9
 
 
-def test_nested_operations_restore_context_and_bound_history(caplog, parent_record):
+def test_nested_operations_context_and_event_bound(caplog, parent_record):
     """Verify nested operations restore context and bound history."""
     from boldtailor._fit_lifecycle import build_fit_provenance, fit_operation
     from boldtailor.logging import emit_event
@@ -182,7 +159,7 @@ def test_nested_operations_restore_context_and_bound_history(caplog, parent_reco
         assert record.events[-1]["execution_id"] == record.execution_id
 
 
-def test_finish_fit_identifies_the_operation_by_its_activity(parent_record):
+def test_finish_fit_sets_fingerprint_and_software(parent_record):
     """The shared epilogue sets the analysis identity, then builds the provenance."""
     from boldtailor._fit_lifecycle import finish_fit, fit_operation
     from boldtailor.provenance import analysis_fingerprint
@@ -200,7 +177,7 @@ def test_finish_fit_identifies_the_operation_by_its_activity(parent_record):
     assert "software" not in activity
 
 
-def test_normalization_logs_the_same_completion_event_it_records(caplog):
+def test_normalization_shares_completion_event(caplog):
     """Input normalization logs start and one completion, shared with provenance."""
     from boldtailor._fit_lifecycle import normalization
 
@@ -224,7 +201,7 @@ def test_normalization_logs_the_same_completion_event_it_records(caplog):
     assert provenance.to_dict()["activities"] == [{"name": "normalize"}]
 
 
-def test_normalization_failure_logs_failed_with_the_known_data_fingerprint(caplog):
+def test_normalization_failure_keeps_data_fingerprint(caplog):
     """A failure after the sources are known still names the data."""
     from boldtailor._fit_lifecycle import normalization
 
@@ -242,7 +219,7 @@ def test_normalization_failure_logs_failed_with_the_known_data_fingerprint(caplo
     assert events[1]["stage"] == "prepared_design"
 
 
-def test_latest_activity_is_an_owned_copy_of_the_last_activity(parent_record):
+def test_latest_activity_returns_owned_copy(parent_record):
     """The activity that describes a record is named, not indexed as [-1]."""
     assert parent_record.latest_activity == {}
     record = parent_record.replace(

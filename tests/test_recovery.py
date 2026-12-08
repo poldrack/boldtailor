@@ -70,7 +70,7 @@ def _centered_rmse(fit, truth):
     return float(np.sqrt(np.mean(np.concatenate(err) ** 2)))
 
 
-def test_fractional_cv_prefers_shrinkage_when_trials_overlap_and_noise_is_high():
+def test_fractional_cv_shrinks_under_high_noise():
     """Verify fractional cross-validation prefers shrinkage when trials overlap and noise
     is high.
     """
@@ -84,7 +84,7 @@ def test_fractional_cv_prefers_shrinkage_when_trials_overlap_and_noise_is_high()
     assert _centered_rmse(ridge, truth) < _centered_rmse(ols, truth)
 
 
-def test_fractional_cv_selects_ols_when_noise_is_negligible():
+def test_fractional_cv_selects_ols_at_low_noise():
     """Verify fractional cross-validation selects OLS when noise is negligible."""
     rng = np.random.default_rng(12)
     data, predictors, _ = _dense_trial_problem(rng, isi=8.0, noise_sd=0.01)
@@ -93,7 +93,7 @@ def test_fractional_cv_selects_ols_when_noise_is_negligible():
     assert np.all(choice.ridge_fraction == 1.0)
 
 
-def test_shared_alpha_cv_prefers_a_positive_penalty_under_high_noise():
+def test_shared_alpha_cv_shrinks_under_high_noise():
     """Verify shared alpha cross-validation prefers a positive penalty under high noise."""
     rng = np.random.default_rng(13)
     data, predictors, _ = _dense_trial_problem(rng)
@@ -132,7 +132,7 @@ def _hrf_selection(rng, library, kernels, motion, *, motion_weight, jitter):
     return select_hrfs(data, library=library)
 
 
-def test_hrf_selection_recovers_the_generating_kernel_under_ar1_noise():
+def test_hrf_selection_recovers_kernels_under_ar1():
     """Verify HRF selection recovers the generating kernel under AR(1) noise."""
     rng = np.random.default_rng(21)
     library = HrfLibrary.from_parameters(
@@ -157,7 +157,7 @@ def test_hrf_selection_recovers_the_generating_kernel_under_ar1_noise():
     assert np.nanmedian(selection.delta_cv_r2[true_ids != 0]) > 0.0
 
 
-def test_hrf_selection_keeps_canonical_when_truth_is_canonical():
+def test_hrf_selection_keeps_canonical_truth():
     """Verify HRF selection keeps canonical when truth is canonical."""
     rng = np.random.default_rng(22)
     library = HrfLibrary.from_parameters(

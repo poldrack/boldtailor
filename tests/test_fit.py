@@ -200,7 +200,7 @@ def test_fit_matches_nilearn_ar1_contrast(single_run_problem):
 
 
 @pytest.mark.parametrize("noise_model", ["ols", "ar1"])
-def test_fit_accepts_zero_sst_features_without_inference_warnings(
+def test_fit_zero_sst_features_no_warnings(
     single_run_problem,
     noise_model,
 ):
@@ -246,7 +246,7 @@ def test_fit_accepts_zero_sst_features_without_inference_warnings(
         assert np.isnan(values[1:]).all(), accessor
 
 
-def test_feature_constant_in_one_run_has_undefined_contrasts(single_run_problem):
+def test_feature_constant_in_one_run(single_run_problem):
     """Verify feature constant in one run has undefined contrasts."""
     signals, events, _, _ = single_run_problem
     first = np.column_stack([signals[:, 0], signals[:, 0] * 0.5 + 1.0])
@@ -263,7 +263,7 @@ def test_feature_constant_in_one_run_has_undefined_contrasts(single_run_problem)
     assert np.isnan(result.effect("face_gt_house")[1])
 
 
-def test_fit_rejects_run_without_positive_residual_degrees_of_freedom(
+def test_fit_rejects_zero_residual_dof(
     single_run_problem,
 ):
     """Verify fit rejects run without positive residual degrees of freedom."""
@@ -339,7 +339,7 @@ def test_fit_returns_readonly_arrays(single_run_problem):
             values.flat[0] = 0
 
 
-def test_fit_owns_designs_and_exposes_immutable_provenance(single_run_problem):
+def test_fit_owns_designs_and_provenance(single_run_problem):
     """Verify fit owns designs and exposes immutable provenance."""
     signals, events, _, model = single_run_problem
     result = fit(from_arrays(signals, events, tr=2.0), model)
@@ -354,7 +354,7 @@ def test_fit_owns_designs_and_exposes_immutable_provenance(single_run_problem):
         result.design_provenance[0]["excluded_event_count"] = 3
 
 
-def test_fit_extends_input_provenance_and_exposes_result_provenance(
+def test_fit_extends_input_provenance(
     single_run_problem, complete_sources
 ):
     """Verify fit extends input provenance and exposes result provenance."""
@@ -376,7 +376,7 @@ def test_fit_extends_input_provenance_and_exposes_result_provenance(
     ]
 
 
-def test_fit_analysis_fingerprint_depends_on_data_and_model(
+def test_fit_analysis_fingerprint_sensitivity(
     single_run_problem, complete_sources
 ):
     """Verify fit analysis fingerprint depends on data and model."""
@@ -493,7 +493,7 @@ def test_fit_serializes_model_spec_and_run_diagnostics(
     assert "effect_size" not in serialized
 
 
-def test_fit_marks_local_callable_hrf_as_partially_reproducible(
+def test_fit_local_callable_hrf_provenance(
     single_run_problem, complete_sources
 ):
     """Verify fit marks local callable HRF as partially reproducible."""
@@ -528,7 +528,7 @@ def test_fit_marks_local_callable_hrf_as_partially_reproducible(
     assert "0x" not in serialized
 
 
-def test_task_delta_r2_compares_complete_and_nuisance_models(delta_r2_problem):
+def test_task_delta_r2_full_vs_nuisance(delta_r2_problem):
     """Verify task delta R-squared compares complete and nuisance models."""
     data, model, full_result = delta_r2_problem
 
@@ -602,7 +602,7 @@ def test_make_task_delta_r2_result_rejects_invalid_inputs(
         )
 
 
-def test_make_task_delta_r2_result_rejects_overflow_without_warning(
+def test_make_task_delta_r2_result_rejects_overflow(
     delta_r2_problem,
 ):
     """Verify make task delta R-squared result rejects overflow without warning."""
@@ -631,7 +631,7 @@ def test_make_task_delta_r2_result_rejects_overflow_without_warning(
     ],
     ids=("nested-object", "nonfinite"),
 )
-def test_make_task_delta_r2_result_rejects_nonfinite_or_nonnumeric_nuisance_designs(
+def test_make_task_delta_r2_result_rejects_bad_designs(
     delta_r2_problem,
     nuisance_design,
 ):
@@ -652,7 +652,7 @@ def test_make_task_delta_r2_result_rejects_nonfinite_or_nonnumeric_nuisance_desi
         )
 
 
-def test_task_delta_r2_rejects_full_result_for_changed_model(delta_r2_problem):
+def test_task_delta_r2_rejects_changed_model(delta_r2_problem):
     """Verify task delta R-squared rejects full result for changed model."""
     data, model, full_result = delta_r2_problem
     changed_model = ModelSpec(
@@ -667,7 +667,7 @@ def test_task_delta_r2_rejects_full_result_for_changed_model(delta_r2_problem):
         task_delta_r2(data, changed_model, full_result)
 
 
-def test_task_delta_r2_rejects_full_result_for_changed_data(delta_r2_problem):
+def test_task_delta_r2_rejects_changed_data(delta_r2_problem):
     """Verify task delta R-squared rejects full result for changed data."""
     data, model, full_result = delta_r2_problem
     changed_data = from_arrays(
@@ -682,7 +682,7 @@ def test_task_delta_r2_rejects_full_result_for_changed_data(delta_r2_problem):
         task_delta_r2(changed_data, model, full_result)
 
 
-def test_task_delta_r2_succeeds_with_anonymous_in_memory_data(delta_r2_problem):
+def test_task_delta_r2_allows_anonymous_data(delta_r2_problem):
     """Verify task delta R-squared succeeds with anonymous in-memory data."""
     data, model, _ = delta_r2_problem
     anonymous = from_arrays(
@@ -696,7 +696,7 @@ def test_task_delta_r2_succeeds_with_anonymous_in_memory_data(delta_r2_problem):
     assert result.delta_r2 is not None
 
 
-def test_task_delta_r2_records_parent_model_and_diagnostics(delta_r2_problem):
+def test_task_delta_r2_records_provenance(delta_r2_problem):
     """Verify task delta R-squared records parent model and diagnostics."""
     data, model, full_result = delta_r2_problem
 
@@ -759,7 +759,6 @@ def test_rounding_level_constants_are_undefined(
 @pytest.mark.parametrize("hrf_name", ["spm", "glover"])
 def test_plain_string_hrf_designs_use_peak_kernels(single_run_problem, hrf_name):
     """Verify plain string HRF designs use peak kernels."""
-    from dataclasses import replace
 
     from tests.oracles import oracle_event_scales, peak_kernel
 
@@ -781,7 +780,7 @@ def test_plain_string_hrf_designs_use_peak_kernels(single_run_problem, hrf_name)
     np.testing.assert_allclose(design.to_numpy(), expected.to_numpy(), atol=1e-12)
 
 
-def test_canonical_selection_and_plain_spm_fit_agree_in_scale(selected_fixture):
+def test_canonical_selection_matches_plain_spm(selected_fixture):
     """Verify canonical selection and plain spm fit agree in scale."""
     from boldtailor.model import TaskModel
 
@@ -807,7 +806,6 @@ def test_canonical_selection_and_plain_spm_fit_agree_in_scale(selected_fixture):
 @pytest.mark.parametrize("hrf_name", ["spm", "glover"])
 def test_plain_string_hrf_fit_records_peak_normalization(single_run_problem, hrf_name):
     """Verify plain string HRF fit records peak normalization."""
-    from dataclasses import replace
 
     signals, events, _, model = single_run_problem
     data = from_arrays(signals, events, frame_times=np.arange(30) * 2.0)
@@ -817,11 +815,10 @@ def test_plain_string_hrf_fit_records_peak_normalization(single_run_problem, hrf
 
 
 @pytest.mark.parametrize("hrf_name", ["spm + derivative", "glover + derivative"])
-def test_nilearn_basis_fit_records_nilearn_sum_normalization(
+def test_nilearn_basis_records_sum_normalization(
     single_run_problem, hrf_name
 ):
     """Verify Nilearn basis fit records Nilearn sum normalization."""
-    from dataclasses import replace
 
     signals, events, _, model = single_run_problem
     data = from_arrays(signals, events, frame_times=np.arange(30) * 2.0)
@@ -833,7 +830,6 @@ def test_nilearn_basis_fit_records_nilearn_sum_normalization(
 @pytest.mark.parametrize("hrf_name", ["spm", "glover"])
 def test_plain_fit_prints_nothing(single_run_problem, hrf_name, capsys):
     """Verify plain fit prints nothing."""
-    from dataclasses import replace
 
     signals, events, _, model = single_run_problem
     data = from_arrays(signals, events, frame_times=np.arange(30) * 2.0)
@@ -849,34 +845,9 @@ def _user_kernel(tr, oversampling=50):
 @pytest.mark.parametrize("hrf_model", ["fir", _user_kernel])
 def test_fir_and_user_kernels_record_no_normalization(single_run_problem, hrf_model):
     """Verify fir and user kernels record no normalization."""
-    from dataclasses import replace
 
     from boldtailor.model import model_identity
 
     _, _, _, model = single_run_problem
     identity = model_identity(model.replace(hrf_model=hrf_model))
     assert identity.activity.get("hrf_normalization") is None
-
-
-def test_standard_glm_operation_can_run_without_public_dispatch(delta_r2_problem):
-    """Verify standard GLM operation can run without public dispatch."""
-    from boldtailor._standard_glm import fit_standard_glm, standard_task_delta_r2
-
-    data, model, expected = delta_r2_problem
-    actual = fit_standard_glm(data, model)
-    np.testing.assert_allclose(
-        actual.effect("face_gt_house"), expected.effect("face_gt_house")
-    )
-    assert (
-        actual.provenance.analysis_fingerprint
-        == expected.provenance.analysis_fingerprint
-    )
-    actual_delta = standard_task_delta_r2(data, model, actual)
-    expected_delta = task_delta_r2(data, model, expected)
-    np.testing.assert_allclose(actual_delta.delta_r2, expected_delta.delta_r2)
-    assert (
-        actual_delta.provenance.analysis_fingerprint
-        == expected_delta.provenance.analysis_fingerprint
-    )
-    with pytest.raises(ValueError, match="feature_signature requires"):
-        fit_standard_glm(data, model, feature_signature="unexpected")

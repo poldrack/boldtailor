@@ -92,7 +92,7 @@ def test_spectral_norm_matches_svd(shape):
     assert _spectral_norm(matrix) == pytest.approx(expected, rel=1e-12)
 
 
-def test_spectral_norm_of_rank_deficient_and_zero_matrices():
+def test_spectral_norm_rank_deficient_and_zero():
     """Verify spectral norm of rank deficient and zero matrices."""
     from boldtailor.reml import _spectral_norm
 
@@ -104,7 +104,7 @@ def test_spectral_norm_of_rank_deficient_and_zero_matrices():
 
 
 @pytest.mark.parametrize("shape", SHAPES.values(), ids=SHAPES.keys())
-def test_spectral_norm_decomposes_the_smaller_gram_matrix(shape, monkeypatch):
+def test_spectral_norm_uses_smaller_gram(shape, monkeypatch):
     """Verify spectral norm decomposes the smaller gram matrix."""
     from boldtailor.reml import _spectral_norm
 

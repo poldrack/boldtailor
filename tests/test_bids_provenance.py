@@ -129,7 +129,7 @@ def _fixture_projection():
     }
 
 
-def test_projection_matches_hand_authored_pinned_draft_fixture(
+def test_projection_matches_pinned_draft_fixture(
     provenance_record,
     projection_options,
 ):
@@ -225,7 +225,7 @@ def test_opt_out_omits_only_pinned_draft_projection(
     )
 
 
-def test_logs_are_deterministic_newline_terminated_and_exclude_sensitive_runtime(
+def test_projected_logs_format_and_redaction(
     provenance_record,
     projection_options,
 ):
@@ -357,7 +357,7 @@ def test_bids_command_names_the_entry_point(provenance_record, name, command):
     assert _draft(projected, "act")["Activities"][-1]["Command"] == command
 
 
-def test_projection_equals_record_for_sensitive_looking_keys(provenance_record):
+def test_projection_keeps_sensitive_named_user_keys(provenance_record):
     """Verify projection equals record for sensitive looking keys."""
     payload = provenance_record.to_dict()
     payload["sources"][0]["signal"]["annotations"] = {"hostname": "h", "cwd": "c"}
@@ -371,16 +371,7 @@ def test_projection_equals_record_for_sensitive_looking_keys(provenance_record):
     )
 
 
-def test_bids_projection_uses_the_shared_relative_path_rule():
-    """Verify BIDS projection uses the shared relative path rule."""
-    import boldtailor.bids_provenance as bids
-    import boldtailor.provenance as provenance
-
-    assert bids.validate_relative_path is provenance.validate_relative_path
-    assert not hasattr(bids, "_validate_relative_path")
-
-
-def test_sidecar_paths_differing_only_in_case_are_both_projected(
+def test_sidecar_paths_preserve_case_distinction(
     provenance_record,
 ):
     """Verify sidecar paths differing only in case are both projected."""

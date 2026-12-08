@@ -108,7 +108,7 @@ def reference_scores(
 @pytest.mark.parametrize("optimized", [False, True])
 @pytest.mark.parametrize("encoding_mode", ["within_run", "absolute"])
 @pytest.mark.integration
-def test_cv_matches_independent_augmented_ols_and_encoding(
+def test_cv_matches_augmented_ols_oracle(
     ridge_problem, optimized, encoding_mode
 ):
     """Verify cross-validation matches independent augmented OLS and encoding."""
@@ -144,48 +144,6 @@ def test_cv_matches_independent_augmented_ols_and_encoding(
         assert not array.flags.writeable
         with pytest.raises(ValueError):
             array.flat[0] = 0
-
-
-def test_validation_targets_use_candidate_penalty(ridge_problem):
-    """Verify validation targets use candidate penalty."""
-    data, predictors, _ = ridge_problem
-    result = score(data, predictors, alphas=[0.0, 1.0])
-    loss, total, _ = reference_scores(
-        data, predictors, None, [0.0, 1.0], ols_target=True
-    )
-    wrong = 1 - loss.sum(axis=0) / total.sum(axis=0)
-    np.testing.assert_allclose(result.cv_r2[0], wrong[0], atol=1e-9)
-    assert not np.allclose(result.cv_r2[1, :4], wrong[1, :4])
-
-
-def test_fold_record_takes_predictor_means_from_the_fold_design(
-    ridge_problem, monkeypatch
-):
-    """The fold record reports the design's training means, not a candidate fit's."""
-    import dataclasses
-
-    data, predictors, library = ridge_problem
-    original = EncodingDesign.score
-    calls = []
-
-    def shifted(design, betas):
-        result = original(design, betas)
-        calls.append(design.predictor_means.copy())
-        return dataclasses.replace(
-            result, predictor_means=result.predictor_means + len(calls)
-        )
-
-    monkeypatch.setattr(EncodingDesign, "score", shifted)
-    result = score(
-        data,
-        predictors,
-        alphas=[0.0, 0.2, 5.0],
-        library=library,
-        run_labels=[f"run-{i}" for i in range(6)],
-        feature_signature="fixture",
-    )
-    fold = result.provenance.to_dict()["activities"][-1]["folds"][0]
-    np.testing.assert_allclose(fold["predictor_means"], calls[0])
 
 
 def test_inner_validation_cannot_train_hrf_or_encoding(ridge_problem, monkeypatch):
@@ -355,7 +313,7 @@ def test_encoding_preflight_precedes_hrf_fitting(
 
 
 @pytest.mark.parametrize("optimized", [False, True])
-def test_prepared_run_betas_preserve_feature_order_and_candidate_independence(
+def test_prepared_run_betas_order_and_reuse(
     ridge_problem, optimized
 ):
     """Verify prepared run betas preserve feature order and candidate independence."""

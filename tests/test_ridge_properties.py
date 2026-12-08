@@ -33,7 +33,7 @@ def _well_posed_trial_design(
         min_value=1e-3, max_value=1e3, allow_nan=False, allow_infinity=False
     ),
 )
-def test_normalized_ridge_monotonicity_scale_equivariance_and_nuisance_invariance(
+def test_normalized_ridge_invariants(
     seed, alpha_low, alpha_delta, y_scale
 ):
     """Verify normalized ridge norm shrinks monotonically with alpha, scales with signal, and ignores nuisance transforms."""
@@ -78,7 +78,7 @@ def test_normalized_ridge_monotonicity_scale_equivariance_and_nuisance_invarianc
     ),
     ill_conditioned=st.booleans(),
 )
-def test_fractional_ridge_exact_norm_ratio_and_equivariances(
+def test_fractional_ridge_invariants(
     seed, f_low, f_high, y_scale, ill_conditioned
 ):
     """Verify fractional ridge hits the exact OLS norm ratio, increases with fraction, and is scale-equivariant."""

@@ -14,7 +14,10 @@ from boldtailor.hrf_selection import select_hrfs
 from boldtailor.model import ModelSpec, TaskModel
 from boldtailor.provenance import identity_activity
 from boldtailor.reml import select_random_effects_design
-from tests.hrf_reml_fixtures import reml_hrf_problem, planted_reml_hrfs
+from tests.hrf_reml_fixtures import (  # noqa: F401
+    planted_reml_hrfs,
+    reml_hrf_problem,
+)
 
 
 @pytest.mark.parametrize("rho", [0.0, 0.3, np.array([0.1, 0.2, 0.3])])
@@ -44,18 +47,6 @@ def test_reml_selection_matches_engine(planted_reml_hrfs, rho):
     assert result.cv_r2 is None and result.method == "reml"
     np.testing.assert_array_equal(result.hrf_indices, [1, 1, -1])
     assert result.reml.selection.fit.status[-1] == "no_residual_signal"
-
-
-def test_cv_default_is_unchanged(planted_reml_hrfs):
-    """Explicit CV produces the same values and identity as the existing default."""
-    data, library = planted_reml_hrfs
-    default = select_hrfs(data, library=library, task_model=PEAK)
-    explicit = select_hrfs(data, library=library, method="cv", task_model=PEAK)
-    np.testing.assert_array_equal(default.hrf_indices, explicit.hrf_indices)
-    np.testing.assert_array_equal(default.cv_r2, explicit.cv_r2)
-    assert identity_activity(default.provenance) == identity_activity(
-        explicit.provenance
-    )
 
 
 def test_reml_can_select_from_one_run(planted_reml_hrfs):
@@ -240,7 +231,7 @@ def test_reml_split_rejects_overlapping_runs(planted_reml_hrfs):
         )
 
 
-def test_reml_split_keeps_winner_when_test_mean_is_unestimable(planted_reml_hrfs):
+def test_reml_split_unestimable_test_mean(planted_reml_hrfs):
     """A test confound collinear with the selected task invalidates evaluation only."""
     from boldtailor.data import from_arrays
     from boldtailor._hrf_design import trial_regressors

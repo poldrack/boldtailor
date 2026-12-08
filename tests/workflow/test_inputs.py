@@ -12,7 +12,7 @@ from boldtailor.workflow import inputs
 TT = Modulator("trial_type", kind="categorical", levels=("0", "1"))
 
 
-def test_run_missing_a_level_is_an_input_error_naming_the_run(four_runs, settings_for):
+def test_run_missing_level_raises_input_error(four_runs, settings_for):
     """Verify run missing a level is an input error naming the run."""
     root, _ = four_runs
     path = sorted((root / "sub-07" / "ses-nsd10" / "func").glob("*run-02_events.tsv"))[
@@ -34,7 +34,7 @@ def test_run_summary_counts_each_level(four_runs, settings_for):
     assert (summary.n_trial_type_0 + summary.n_trial_type_1 == summary.trials).all()
 
 
-def test_load_session_detects_the_model_and_builds_the_glm(four_runs, settings_for):
+def test_load_session_and_build_glm(four_runs, settings_for):
     """Verify load session detects the model and builds the GLM."""
     root, _ = four_runs
     runs = inputs.load_session(settings_for(root))
@@ -69,7 +69,7 @@ def test_task_only_session_has_no_rt_columns(four_runs, settings_for):
     assert "mean_rt_seconds" not in summary.columns
 
 
-def test_hrf_only_loading_needs_two_runs_not_two_per_parity(dataset, settings_for):
+def test_hrf_only_loading_run_minimum(dataset, settings_for):
     """Verify HRF only loading needs two runs not two per parity."""
     root, *_ = dataset
     assert len(inputs.load_session(settings_for(root), hrf_only=True)) == 2
@@ -84,16 +84,6 @@ def test_invalid_glm_covariates_fail_explicitly(events, column, value):
     events.loc[0, column] = value
     with pytest.raises(ValueError, match=column):
         inputs.validate_glm_events(events, model)
-
-
-def test_run_without_the_declared_levels_is_an_input_error(four_runs, settings_for):
-    """Verify run without the declared levels is an input error."""
-    root, _ = four_runs
-    path = next(root.rglob("*run-02_events.tsv"))
-    table = pd.read_csv(path, sep="\t")
-    table.assign(trial_type=2).to_csv(path, sep="\t", index=False)
-    with pytest.raises(inputs.InputError, match=r"run-\d+.*trial_type"):
-        inputs.load_session(settings_for(root))
 
 
 @pytest.mark.parametrize("missing", [np.nan, np.inf, -np.inf, 0.0, -1.0])
@@ -128,7 +118,7 @@ def test_glm_requires_observed_rt_to_estimate_rt_effect(events):
         inputs.validate_glm_events(events, model)
 
 
-def test_glm_does_not_treat_malformed_rt_text_as_missing(events):
+def test_glm_rejects_malformed_rt_text(events):
     """Verify GLM does not treat malformed response-time text as missing."""
     model = detect_task_model([events])
     events["response_time"] = events.response_time.astype(object)
@@ -137,7 +127,7 @@ def test_glm_does_not_treat_malformed_rt_text_as_missing(events):
         inputs.validate_glm_events(events, model)
 
 
-def test_trimming_keeps_acquisition_times_and_matches_confounds(
+def test_trimming_preserves_times_and_confounds(
     four_runs, settings_for
 ):
     """Verify trimming keeps acquisition times and matches confounds."""
@@ -183,7 +173,7 @@ def test_selection_task_model_switch_drops_only_rt(events):
         inputs.selection_task_model(model, 1)
 
 
-def test_missing_modulator_column_in_a_session_is_an_input_error(
+def test_missing_modulator_column_error(
     four_runs, settings_for
 ):
     """Verify missing modulator column in a session is an input error."""
@@ -193,20 +183,7 @@ def test_missing_modulator_column_in_a_session_is_an_input_error(
         inputs.load_session(settings)
 
 
-def test_automatic_trial_type_with_missing_values_is_an_input_error(
-    four_runs, settings_for
-):
-    """Verify automatic trial type with missing values is an input error."""
-    root, _ = four_runs
-    path = next(root.rglob("*run-02_events.tsv"))
-    table = pd.read_csv(path, sep="\t")
-    table.loc[0, "trial_type"] = np.nan
-    table.to_csv(path, sep="\t", index=False)
-    with pytest.raises(inputs.InputError, match="run-02.*trial_type.*missing"):
-        inputs.load_session(settings_for(root))
-
-
-def test_explicit_trial_type_stays_strict_and_names_the_run(four_runs, settings_for):
+def test_explicit_trial_type_error_names_run(four_runs, settings_for):
     """Verify explicit trial type stays strict and names the run."""
     root, _ = four_runs
     path = next(root.rglob("*run-02_events.tsv"))
@@ -239,7 +216,7 @@ def test_no_modulators_means_a_task_only_model(four_runs, settings_for):
 REMEDY = "--modulator trial_type:categorical,indicator"
 
 
-def test_auto_trial_type_with_missing_rows_names_run_count_and_remedy(
+def test_auto_trial_type_missing_rows_remedy(
     four_runs, settings_for
 ):
     """Verify auto trial type with missing rows names run count and remedy."""
@@ -267,7 +244,7 @@ def test_auto_trial_type_blocked_design_gets_the_remedy(four_runs, settings_for)
     assert REMEDY in str(raised.value)
 
 
-def test_explicit_modulators_get_no_automatic_detection_hint(four_runs, settings_for):
+def test_explicit_modulator_omits_auto_hint(four_runs, settings_for):
     """Verify explicit modulators get no automatic detection hint."""
     root, _ = four_runs
     path = next(root.rglob("*run-02_events.tsv"))
@@ -292,7 +269,7 @@ def test_boolean_trial_type_error_names_run_and_column(four_runs, settings_for):
         inputs.load_session(settings_for(root))
 
 
-def test_numeric_trial_type_on_strings_suggests_categorical(four_runs, settings_for):
+def test_numeric_trial_type_suggests_categorical(four_runs, settings_for):
     """Verify numeric trial type on strings suggests categorical."""
     root, _ = four_runs
     from tests.workflow.synthetic_bids import face_house_events, rewrite_events

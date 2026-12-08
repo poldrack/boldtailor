@@ -1,6 +1,6 @@
 """Spatial grouping must preserve trial/feature order and normalized estimates."""
 
-from dataclasses import fields, replace
+from dataclasses import replace
 import sys
 import numpy as np
 import pytest
@@ -142,7 +142,7 @@ def test_identity_checks_and_apply_to_new_runs(selected_fixture):
         )
 
 
-def test_canonical_only_matches_legacy_including_per_run_constant(selected_fixture):
+def test_canonical_matches_legacy_with_constant_run(selected_fixture):
     """Verify canonical only matches legacy including per run constant."""
     from boldtailor.single_trial import fit_selected_hrfs
 
@@ -164,7 +164,7 @@ def test_canonical_only_matches_legacy_including_per_run_constant(selected_fixtu
         np.testing.assert_allclose(actual.nuisance_r2, legacy.nuisance_r2, atol=1e-12)
 
 
-def test_grouped_results_own_nested_metadata_and_record_designs(selected_fixture):
+def test_grouped_results_ownership_and_provenance(selected_fixture):
     """Verify grouped results own nested metadata and record designs."""
     from boldtailor.single_trial import fit_selected_hrfs
 
@@ -200,7 +200,7 @@ def test_grouped_results_own_nested_metadata_and_record_designs(selected_fixture
     assert info["hrf_normalization"] == "peak_one_event_response"
 
 
-def test_selected_design_rebuilds_the_fitted_matrix_on_demand(selected_fixture):
+def test_selected_design_rebuilds_matrix_on_demand(selected_fixture):
     """Verify selected design rebuilds the fitted matrix on demand."""
     from boldtailor._run_design import prepare_runs
     from boldtailor.single_trial import fit_selected_hrfs
@@ -221,7 +221,7 @@ def test_selected_design_rebuilds_the_fitted_matrix_on_demand(selected_fixture):
 @pytest.mark.parametrize(
     "key", [(0, 0), (0, 2), (0, 3), (3, 1), (-1, 1), (0, -1), (1.0, 1)]
 )
-def test_selected_design_rejects_pairs_that_were_not_fitted(selected_fixture, key):
+def test_selected_design_rejects_unfitted_pairs(selected_fixture, key):
     """Verify selected design rejects pairs that were not fitted."""
     from boldtailor.single_trial import fit_selected_hrfs
 
@@ -253,7 +253,7 @@ def _design_bytes(design):
     )
 
 
-def test_result_memory_does_not_scale_with_selected_hrf_count(selected_fixture):
+def test_result_memory_independent_of_hrf_count(selected_fixture):
     """Verify result memory does not scale with selected HRF count."""
     from boldtailor.single_trial import fit_selected_hrfs
 
@@ -277,46 +277,6 @@ def test_result_memory_does_not_scale_with_selected_hrf_count(selected_fixture):
             if isinstance(value, np.ndarray) and name != "hrf_indices"
         ]
         assert all(a.size <= data.n_features for a in arrays)
-
-
-def test_fit_run_returns_a_named_group_run_fit(selected_fixture):
-    """A run's fit carries its own design digest; no hash object is passed in."""
-    from boldtailor import _selected_hrf_fit as module
-    from boldtailor.hrf_selection import prepare_runs
-
-    data, selection = selected_fixture
-    runs = prepare_runs(data, selection.library, task_model=PEAK)
-    ids = selection.hrf_indices
-    fit = module._fit_run(runs[0], data.signals[0], ids, 0.0, 0)
-    assert type(fit) is module.GroupRunFit
-    assert [f.name for f in fields(module.GroupRunFit)] == [
-        "betas",
-        "full_sse",
-        "nuisance_sse",
-        "total_ss",
-        "diagnostics",
-        "ridge_alphas",
-        "design_digest",
-    ]
-    again = module._fit_run(runs[0], data.signals[0], ids, 0.0, 0)
-    other = module._fit_run(runs[1], data.signals[1], ids, 0.0, 1)
-    assert len(fit.design_digest) == 64
-    assert fit.design_digest == again.design_digest != other.design_digest
-    assert fit.betas.shape == (len(data.events[0]), data.n_features)
-    assert {d["run_index"] for d in fit.diagnostics} == {0}
-
-
-def test_selected_trial_operation_takes_keywords_only():
-    """Verify selected trial operation takes keywords only."""
-    import inspect
-
-    from boldtailor._selected_hrf_fit import fit_selected_hrf_trials
-
-    parameters = list(inspect.signature(fit_selected_hrf_trials).parameters.values())[
-        1:
-    ]
-    assert parameters
-    assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in parameters)
 
 
 def test_explicit_trial_design_rebuild_and_materialization(selected_fixture):

@@ -22,7 +22,7 @@ def test_onsets_outside_the_sampled_window_are_rejected(onset):
         _design_inputs.validate_onsets([1.0, onset], TIMES)
 
 
-def test_onset_errors_name_the_subject_supplied_by_the_caller():
+def test_onset_errors_include_subject():
     """Each design builder labels the failure with what it was convolving."""
     with pytest.raises(ValueError, match="^cue: onset has no supported sampled"):
         _design_inputs.validate_onsets([99.0], TIMES, subject="cue: onset")

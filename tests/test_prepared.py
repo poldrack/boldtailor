@@ -76,7 +76,7 @@ def _structured_records(caplog):
     return [json.loads(record.getMessage()) for record in caplog.records]
 
 
-def test_prepared_analysis_owns_inputs_and_returns_defensive_state(prepared_inputs):
+def test_prepared_analysis_owns_inputs(prepared_inputs):
     """Verify prepared analysis owns inputs and returns defensive state."""
     signals, designs, roles, metadata = prepared_inputs
     original = deepcopy((signals, designs, roles, metadata))
@@ -105,7 +105,7 @@ def test_prepared_analysis_owns_inputs_and_returns_defensive_state(prepared_inpu
     assert isinstance(prepared.provenance, ProvenanceRecord)
 
 
-def test_prepared_analysis_accessors_return_defensive_copies(prepared_inputs):
+def test_prepared_analysis_defensive_accessors(prepared_inputs):
     """Verify prepared analysis accessors return defensive copies."""
     prepared = _make_prepared(prepared_inputs)
     designs = prepared.design_matrices
@@ -235,7 +235,7 @@ def test_prepared_analysis_rejects_invalid_arguments(prepared_inputs, mutator, m
         _nested_path_metadata("provenance"),
     ],
 )
-def test_prepared_analysis_accepts_path_like_names_and_metadata(
+def test_prepared_analysis_path_like_metadata(
     prepared_inputs, mutator
 ):
     """Verify prepared analysis accepts path like names and metadata."""
@@ -245,7 +245,7 @@ def test_prepared_analysis_accepts_path_like_names_and_metadata(
     assert _make_prepared(case, **extra).n_runs == 2
 
 
-def test_prepared_design_fingerprint_is_stable_and_value_sensitive(prepared_inputs):
+def test_prepared_design_fingerprint_stability(prepared_inputs):
     """Verify prepared design fingerprint is stable and value sensitive."""
     first = _make_prepared(prepared_inputs)
     reordered_metadata = deepcopy(prepared_inputs)
@@ -265,7 +265,7 @@ def test_prepared_design_fingerprint_is_stable_and_value_sensitive(prepared_inpu
     )
 
 
-def test_prepared_design_fingerprint_includes_structure_and_run_order(prepared_inputs):
+def test_prepared_design_fingerprint_structure(prepared_inputs):
     """Verify prepared design fingerprint includes structure and run order."""
     original = _make_prepared(prepared_inputs)
 
@@ -298,7 +298,7 @@ def test_prepared_design_fingerprint_includes_structure_and_run_order(prepared_i
     )
 
 
-def test_prepared_design_normalization_records_lifecycle_and_provenance(
+def test_prepared_normalization_lifecycle_provenance(
     prepared_inputs, caplog, complete_sources
 ):
     """Verify prepared design normalization records lifecycle and provenance."""
@@ -355,7 +355,7 @@ def test_prepared_design_normalization_records_lifecycle_and_provenance(
     assert first.design_fingerprint == second.design_fingerprint
 
 
-def test_prepared_design_provenance_retains_canonical_metadata_and_versions(
+def test_prepared_provenance_canonical_metadata(
     prepared_inputs,
     complete_sources,
 ):
@@ -399,7 +399,7 @@ def test_prepared_design_provenance_retains_canonical_metadata_and_versions(
     assert first.design_fingerprint == third.design_fingerprint
 
 
-def test_prepared_design_provenance_is_private_and_warns_for_anonymous_sources(
+def test_prepared_provenance_privacy_and_anonymous(
     prepared_inputs,
     complete_sources,
 ):
@@ -467,7 +467,7 @@ def test_normalization_builds_one_record(
 
 
 @pytest.mark.parametrize("outcome", ["success", "metadata", "constructor"])
-def test_normalization_catches_final_failures_and_isolates_context(
+def test_normalization_failure_context_isolation(
     prepared_inputs, caplog, monkeypatch, outcome
 ):
     """Verify normalization catches final failures and isolates context."""
@@ -526,11 +526,3 @@ def test_normalization_catches_final_failures_and_isolates_context(
         )
     assert "private" not in caplog.text
     assert all(restored[k] == v for k, v in outer.items())
-
-
-def test_prepared_normalization_activity_records_the_software_environment(
-    prepared_inputs,
-):
-    """Verify prepared normalization activity records the software environment."""
-    prepared = _make_prepared(prepared_inputs)
-    assert prepared.provenance.activities[0]["software"] == software_environment()

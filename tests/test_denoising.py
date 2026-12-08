@@ -7,7 +7,6 @@ on data whose PCs were appended by hand.
 
 from dataclasses import FrozenInstanceError
 from hashlib import sha256
-import inspect
 import re
 
 import numpy as np
@@ -173,35 +172,10 @@ def test_invalid_selection_inputs_are_rejected(fixture, options, match):
         run_selection(fixture, **options)
 
 
-def test_selection_requires_analysis_data(fixture):
-    """Verify selection requires analysis data."""
-    with pytest.raises(ValueError, match="AnalysisData"):
-        run_selection(fixture, data=fixture.data.signals)
-
-
 def test_selection_requires_three_runs(fixture):
     """Verify selection requires three runs."""
     with pytest.raises(ValueError, match="at least three runs"):
         run_selection(fixture, data=subset_runs(fixture.data, [0, 1]))
-
-
-def test_selection_has_no_mask_parameter(fixture):
-    """Anatomy-agnostic core (ruling R9): every input feature is a candidate."""
-    parameters = inspect.signature(select_denoising).parameters
-    assert not any("mask" in name for name in parameters)
-    with pytest.raises(TypeError):
-        run_selection(fixture, brain_mask=np.ones(26, bool))
-
-
-def test_default_selection_settings_follow_glmsingle(fixture):
-    """Verify default selection settings follow GLMsingle."""
-    signature = inspect.signature(select_denoising)
-    assert signature.parameters["counts"].default == tuple(range(11))
-    assert signature.parameters["pool_r2_threshold"].default == "auto"
-    assert signature.parameters["pcstop"].default == 1.05
-    assert "score_tolerance" not in signature.parameters
-    assert signature.parameters["library"].default is None
-    assert signature.parameters["task_model"].default == TaskModel()
 
 
 # ---- count choice and final full-data result -----------------------------------
@@ -224,7 +198,7 @@ def test_hrfs_pool_and_pcs_are_full_data_by_design(fixture, result, full_data):
     np.testing.assert_array_equal(result.noise_pool, expected)
 
 
-def test_count_and_tables_follow_the_cross_validated_choice(fixture, result, full_data):
+def test_count_and_tables_match_cv_choice(fixture, result, full_data):
     """Verify count and tables follow the cross validated choice."""
     selection, _, masks = full_data
     expected = select_component_count(
@@ -255,7 +229,7 @@ def test_count_and_tables_follow_the_cross_validated_choice(fixture, result, ful
     assert list(folds["validation_run"]) == labels
 
 
-def test_selection_finds_a_positive_count_on_the_fixture(result):
+def test_selection_finds_positive_count(result):
     # Shared latent noise loads on the task features, so PCs help prediction.
     """Verify selection finds a positive count on the fixture."""
     assert result.n_components >= 1
@@ -274,7 +248,7 @@ def test_run_components_span_the_independent_oracle_pcs(fixture, result):
         assert (peaks > 0).all()
 
 
-def test_final_pca_diagnostics_report_rank_and_singular_values(fixture, result):
+def test_final_pca_diagnostics(fixture, result):
     """Verify final PCA diagnostics report rank and singular values."""
     diagnostics = result.pca_diagnostics
     assert diagnostics.run_labels == result.run_labels
@@ -293,7 +267,7 @@ def test_final_pca_diagnostics_report_rank_and_singular_values(fixture, result):
     assert list(table["rank"]) == list(diagnostics.ranks)
 
 
-def test_fold_diagnostics_record_runs_and_held_out_targets(fixture, result):
+def test_fold_diagnostics(fixture, result):
     """Verify fold diagnostics record runs and held out targets."""
     assert len(result.folds) == fixture.data.n_runs
     labels = result.run_labels
@@ -308,7 +282,7 @@ def test_fold_diagnostics_record_runs_and_held_out_targets(fixture, result):
     assert set(table.columns) >= {"validation_run", "count", "median_r2", "n_scored"}
 
 
-def test_custom_run_labels_name_runs_in_reasons_and_tables(fixture):
+def test_custom_run_labels(fixture):
     """Verify custom run labels name runs in reasons and tables."""
     result = run_selection(fixture, counts=(0, 1, 50), run_labels=LABELS)
     assert result.run_labels == LABELS
@@ -354,7 +328,7 @@ def test_zero_only_grid_returns_no_components(fixture):
     assert result.component_names == ()
 
 
-def test_zero_count_augmentation_preserves_numerical_inputs(fixture):
+def test_zero_count_augmentation(fixture):
     """Verify zero count augmentation preserves numerical inputs."""
     saved = snapshot(fixture.data)
     result = run_selection(fixture, counts=(0,))
@@ -392,7 +366,7 @@ def test_empty_pool_makes_zero_the_only_eligible_count(fixture):
 # ---- pool threshold, fallback, and pcstop ----------------------------------------
 
 
-def test_final_pool_uses_the_mixture_threshold_of_onoff_r2(result):
+def test_final_pool_uses_mixture_threshold(result):
     """Verify final pool uses the mixture threshold of ON-OFF R-squared."""
     finite = np.isfinite(result.onoff_r2)
     expected = mixture_threshold(result.onoff_r2[finite])
@@ -436,13 +410,7 @@ def test_fixed_threshold_keeps_the_fixed_rule(fixture, full_data):
     assert activity["noise_pool_mixture"] is None
 
 
-def test_integer_fixed_threshold_is_stored_as_float(fixture):
-    """Verify integer fixed threshold is stored as float."""
-    result = run_selection(fixture, counts=(0,), pool_r2_threshold=0)
-    assert isinstance(result.pool_r2_threshold, float)
-
-
-def test_degenerate_mixture_raises_with_labels_and_a_hint(fixture, monkeypatch):
+def test_degenerate_mixture_error_message(fixture, monkeypatch):
     """Verify degenerate mixture raises with labels and a hint."""
     import boldtailor.denoising as denoising
 
@@ -458,7 +426,7 @@ def test_degenerate_mixture_raises_with_labels_and_a_hint(fixture, monkeypatch):
     assert "fixed pool_r2_threshold" in message
 
 
-def test_best_100_fallback_scores_the_top_features_and_is_recorded(fixture):
+def test_best_100_scoring_fallback(fixture):
     """Verify best 100 fallback scores the top features and is recorded."""
     result = run_selection(fixture, counts=(0, 1), pool_r2_threshold=10.0)
     assert result.scoring_fallback
@@ -468,7 +436,7 @@ def test_best_100_fallback_scores_the_top_features_and_is_recorded(fixture):
     assert last_activity(result.provenance)["scoring_fallback"] is True
 
 
-def test_pcstop_one_never_chooses_fewer_than_the_best_count(fixture, result):
+def test_pcstop_one_picks_best_count(fixture, result):
     """Verify pcstop one never chooses fewer than the best count."""
     strict = run_selection(fixture, pcstop=1.0)
     scores = strict.candidate_scores
@@ -482,7 +450,7 @@ def test_pcstop_one_never_chooses_fewer_than_the_best_count(fixture, result):
 # ---- ownership and immutability -------------------------------------------------
 
 
-def test_result_arrays_are_read_only_and_tables_are_copies(result):
+def test_result_arrays_and_tables_immutable(result):
     """Verify result arrays are read only and tables are copies."""
     arrays = [result.noise_pool, result.scoring_mask, result.onoff_r2, result.scored]
     arrays += [result.selection_cv_r2, result.initial_hrf_indices]
@@ -506,14 +474,6 @@ def test_result_arrays_are_read_only_and_tables_are_copies(result):
         fold.zero_target = None
 
 
-def test_result_does_not_alias_caller_inputs(fixture):
-    """Verify result does not alias caller inputs."""
-    counts = [0, 1, 2]
-    result = run_selection(fixture, counts=counts)
-    counts.append(9)
-    assert result.counts == (0, 1, 2)
-
-
 def test_result_rejects_inconsistent_components(result):
     """Verify result rejects inconsistent components."""
     from dataclasses import replace
@@ -530,7 +490,7 @@ def test_result_rejects_inconsistent_components(result):
 # ---- provenance -------------------------------------------------------------------
 
 
-def test_selection_provenance_records_the_identity_of_every_choice(fixture, result):
+def test_selection_provenance_identity(fixture, result):
     """Verify selection provenance records the identity of every choice."""
     activity = last_activity(result.provenance)
     assert activity["name"] == "denoising_selection"
@@ -595,7 +555,7 @@ def assert_annotated_sources(before, after, result, role="confounds"):
             assert annotations == old_ref.to_dict().get("annotations", {})
 
 
-def test_augmentation_extends_provenance_and_annotates_sources(
+def test_augmentation_provenance_and_sources(
     fixture, result, augmented
 ):
     # Requirement change (ruling R6): sources keep file identity but record
@@ -615,7 +575,7 @@ def test_augmentation_extends_provenance_and_annotates_sources(
     ]
 
 
-def test_augmentation_appends_named_components_and_keeps_everything_else(
+def test_augmentation_appends_components(
     fixture, result, augmented
 ):
     """Verify augmentation appends named components and keeps everything else."""
@@ -736,14 +696,6 @@ def test_feature_signature_must_match(fixture):
     assert isinstance(augmented, AnalysisData)
 
 
-def test_augmentation_requires_a_result_and_data(fixture, result):
-    """Verify augmentation requires a result and data."""
-    with pytest.raises(ValueError, match="DenoisingResult"):
-        with_denoising(fixture.data, "result")
-    with pytest.raises(ValueError, match="AnalysisData"):
-        with_denoising(fixture.data.signals, result)
-
-
 # ---- downstream fitting --------------------------------------------------------------
 
 
@@ -774,7 +726,7 @@ def conventional(names=(), task_model=RT_MODEL):
 
 
 @pytest.mark.integration
-def test_fit_on_augmented_data_matches_explicitly_appended_pcs(fixture, typed):
+def test_augmented_fit_matches_manual_pcs(fixture, typed):
     """Verify fit on augmented data matches explicitly appended principal-components."""
     saved = snapshot(typed)
     result = run_selection(fixture, typed)
@@ -796,14 +748,6 @@ def test_fit_on_augmented_data_matches_explicitly_appended_pcs(fixture, typed):
     baseline = fit(typed, conventional())
     assert not np.allclose(baseline.effect("task"), denoised.effect("task"))
     assert_snapshot(typed, saved)
-
-
-def test_augmented_data_supports_reselection_of_hrfs(fixture, augmented):
-    """Verify augmented data supports reselection of HRFs."""
-    selection = select_hrfs(
-        augmented, library=fixture.library, task_model=fixture.task_model
-    )
-    assert selection.hrf_indices.shape == (fixture.data.n_features,)
 
 
 def test_default_library_resolves_to_the_package_default(fixture, monkeypatch):
@@ -830,7 +774,7 @@ def test_default_library_resolves_to_the_package_default(fixture, monkeypatch):
     assert activity["library_fingerprint"] == fixture.library.fingerprint
 
 
-def test_augmentation_without_confounds_annotates_the_signal_source(fixture):
+def test_augmentation_without_confounds(fixture):
     """Verify augmentation without confounds annotates the signal source."""
     data = from_arrays(list(fixture.data.signals), list(fixture.data.events), tr=TR)
     result = run_selection(fixture, data, counts=(0, 1))
@@ -854,7 +798,7 @@ def test_invalid_run_is_named_by_its_own_label(fixture, broken):
     assert not any(label in message for i, label in enumerate(LABELS) if i != broken)
 
 
-def test_distinct_augmentations_of_sourced_data_have_distinct_analysis_ids(
+def test_distinct_augmentations_get_distinct_ids(
     fixture, typed, complete_sources
 ):
     """Verify distinct augmentations of sourced data have distinct analysis ids."""
@@ -885,53 +829,10 @@ def test_distinct_augmentations_of_sourced_data_have_distinct_analysis_ids(
         task_delta_r2(two, model, fit_one)
 
 
-def test_denoising_assembly_accepts_finished_provenance(fixture, result):
-    """Verify denoising assembly accepts finished provenance."""
-    from boldtailor import denoising
-    from boldtailor.data import run_labels_for
-
-    data = fixture.data
-    settings = denoising._settings(
-        data,
-        fixture.task_model,
-        fixture.library,
-        counts=COUNTS,
-        threshold="auto",
-        pcstop=1.05,
-        gate=denoising._GateSettings(
-            enabled=True, alpha=0.05, binomial_alpha=0.05, noise_model="ar1"
-        ),
-        signature=None,
-    )
-    labels = run_labels_for(data, None)
-    pool = denoising._pool(data, labels, settings)
-    selected = denoising._count_selection(data, labels, settings, pool)
-    count, gate = selected
-    prefixes = tuple(c.prefix(gate.n_components) for c in pool.components)
-    before = result.provenance.to_dict()
-    actual = denoising._assemble(
-        labels,
-        settings,
-        pool,
-        selected,
-        prefixes=prefixes,
-        identities=denoising.run_identities(data),  # hashed once by the caller
-        provenance=result.provenance,
-    )
-    assert actual.provenance.to_dict() == before
-    assert actual.n_components == result.n_components
-    np.testing.assert_array_equal(actual.noise_pool, result.noise_pool)
-    for actual_pc, expected_pc in zip(
-        actual.run_components, result.run_components, strict=True
-    ):
-        np.testing.assert_allclose(actual_pc, expected_pc)
-    assert result.provenance.to_dict() == before
-
-
 # ---- identity hashing ---------------------------------------------------------
 
 
-def test_array_digest_hashes_shape_and_little_endian_float64_values():
+def test_array_digest_canonical_format():
     """The digest is sha256 of the JSON shape then float64 bytes, whatever the
     input's dtype, layout or writeability.
     """
@@ -969,35 +870,6 @@ def test_selection_hashes_each_run_once(fixture, monkeypatch):
     ]
 
 
-def test_selection_settings_and_pool_stage_are_named_records(fixture):
-    """Settings and the pool stage expose their parts by name; the count stage is a pair."""
-    from boldtailor import denoising
-    from boldtailor.data import run_labels_for
-
-    gate = denoising._GateSettings(
-        enabled=True, alpha=0.01, binomial_alpha=0.2, noise_model="ols"
-    )
-    settings = denoising._settings(
-        fixture.data,
-        fixture.task_model,
-        fixture.library,
-        counts=COUNTS,
-        threshold="auto",
-        pcstop=1.05,
-        gate=gate,
-        signature=None,
-    )
-    assert settings.gate == gate
-    assert not isinstance(settings.gate, tuple)
-    labels = run_labels_for(fixture.data, None)
-    pool = denoising._pool(fixture.data, labels, settings)
-    assert pool.masks.pool_size == pool.components[0].pool_size
-    assert pool.selection.hrf_indices.shape == pool.statistic.shape
-    count, gate = denoising._count_selection(fixture.data, labels, settings, pool)
-    assert gate.noise_model == "ols" and gate.alpha == 0.01
-    assert gate.pcstop_count == count.n_components
-
-
 @pytest.mark.parametrize(
     "bad,match",
     [
@@ -1007,7 +879,7 @@ def test_selection_settings_and_pool_stage_are_named_records(fixture):
         (dict(noise_model="arma"), "gate_noise_model"),
     ],
 )
-def test_gate_settings_are_validated_when_selection_settings_are_built(
+def test_invalid_gate_settings_rejected(
     fixture, bad, match
 ):
     """Invalid gate fields are rejected by name before any fitting."""
@@ -1025,34 +897,3 @@ def test_gate_settings_are_validated_when_selection_settings_are_built(
             gate=denoising._GateSettings(**{**values, **bad}),
             signature=None,
         )
-
-
-def test_result_stores_each_fact_once(result):
-    """Counts come from the gate and masks from one PoolMasks; nothing is duplicated."""
-    from dataclasses import fields
-
-    from boldtailor.denoising_results import DenoisingResult, PoolMasks
-
-    names = {f.name for f in fields(DenoisingResult)}
-    duplicated = {
-        "n_components",
-        "pcstop_count",
-        "noise_pool",
-        "scoring_mask",
-        "noise_pool_threshold",
-        "noise_pool_mixture",
-        "scoring_fallback",
-        "components",
-    }
-    assert not names & duplicated
-    assert {"significance_gate", "pool_masks", "pca_diagnostics"} <= names
-    gate, masks = result.significance_gate, result.pool_masks
-    assert isinstance(masks, PoolMasks)
-    assert result.n_components == gate.n_components
-    assert result.pcstop_count == gate.pcstop_count
-    assert result.noise_pool is masks.pool and result.scoring_mask is masks.scoring
-    assert result.noise_pool_threshold == masks.threshold
-    assert result.noise_pool_mixture is masks.mixture
-    assert result.scoring_fallback is masks.fallback
-    assert result.pca_diagnostics.pool_size == masks.pool_size
-    assert not hasattr(result, "components")

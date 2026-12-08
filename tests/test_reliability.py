@@ -17,7 +17,7 @@ def padded_library():
     )
 
 
-def test_curve_correlations_match_pearson_over_full_common_time_grid(padded_library):
+def test_curve_correlations_match_pearson(padded_library):
     """Verify curve correlations match pearson over full common time grid."""
     odd = np.array([0, 1, 2, 1, np.nan, -1, 2])
     even = np.array([1, 2, 2, np.nan, 0, -1, -1])
@@ -49,7 +49,7 @@ def test_curve_correlations_match_pearson_over_full_common_time_grid(padded_libr
         ([np.inf], [0]),
     ],
 )
-def test_invalid_selections_are_not_silently_reinterpreted(padded_library, odd, even):
+def test_curve_correlations_reject_invalid_ids(padded_library, odd, even):
     """Verify invalid selections are not silently reinterpreted."""
     with pytest.raises(ValueError, match="HRF|indices|shape"):
         reliability.curve_correlations(padded_library, odd, even)
@@ -67,7 +67,7 @@ def library():
     )
 
 
-def test_all_pairs_and_canonical_baselines_match_direct_curve_correlations(library):
+def test_compare_hrfs_matches_direct_correlations(library):
     """Verify all pairs and canonical baselines match direct curve correlations."""
     ids = np.array([[1, 0, np.nan, np.nan], [1, 2, 2, np.nan], [2, 2, -1, np.nan]])
     result = reliability.compare_hrfs(library, ids, ["ses-10", "ses-11", "ses-12"])
@@ -103,7 +103,7 @@ def test_all_pairs_and_canonical_baselines_match_direct_curve_correlations(libra
     assert np.isnan(result["canonical"][:, 3]).all()
 
 
-def test_parameter_variability_uses_values_not_categorical_ids(library):
+def test_parameter_sd_uses_parameter_values(library):
     """Verify parameter variability uses values not categorical ids."""
     result = reliability.compare_hrfs(library, [[1, 1], [2, 1]], ["a", "b"])
     names = [
@@ -141,14 +141,14 @@ def test_invalid_session_selections_are_rejected(library, ids, sessions):
         reliability.compare_hrfs(library, ids, sessions)
 
 
-def test_library_indices_map_missing_selections_to_minus_one():
+def test_library_indices_normalizes_missing():
     """Verify library indices map missing selections to minus one."""
     ids = reliability.library_indices([0, np.nan, -1, 2.0], 3)
     np.testing.assert_array_equal(ids, [0, -1, -1, 2])
     assert ids.dtype.kind == "i"
 
 
-def test_finite_mean_ignores_nonfinite_values_and_keeps_empty_columns_nan():
+def test_finite_mean_ignores_nonfinite():
     """Verify finite mean ignores nonfinite values and keeps empty columns NaN."""
     values = np.array([[1.0, np.nan, np.inf], [3.0, np.nan, np.nan]])
     np.testing.assert_allclose(

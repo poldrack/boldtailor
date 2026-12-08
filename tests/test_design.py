@@ -57,7 +57,7 @@ def test_compile_designs_matches_nilearn(inputs):
     assert "unused" not in actual
 
 
-def test_compile_nuisance_designs_excludes_events_and_retains_nuisance(inputs):
+def test_compile_nuisance_designs_columns(inputs):
     """Verify compile nuisance designs excludes events and retains nuisance."""
     events, _ = inputs
     confounds = pd.DataFrame(
@@ -88,7 +88,7 @@ def test_compile_nuisance_designs_excludes_events_and_retains_nuisance(inputs):
     assert compiled.min_onset_cutoff == -24.0
 
 
-def test_compile_nuisance_designs_matches_nilearn_without_events(inputs):
+def test_compile_nuisance_designs_matches_nilearn(inputs):
     """Verify compile nuisance designs matches Nilearn without events."""
     events, _ = inputs
     confounds = pd.DataFrame(
@@ -164,7 +164,7 @@ def test_compile_designs_names_nonnumeric_selected_confound(inputs, compiler):
         compiler(data, model)
 
 
-def test_compile_designs_warns_and_records_early_event_exclusion(inputs):
+def test_compile_designs_early_event_exclusion(inputs):
     """Verify compile designs warns and records early event exclusion."""
     events, _ = inputs
     early = pd.DataFrame(
@@ -198,7 +198,7 @@ def test_compile_designs_warns_and_records_early_event_exclusion(inputs):
     ("option", "value"),
     [("hrf_model", "bogus"), ("drift_model", "bogus")],
 )
-def test_compile_designs_contextualizes_invalid_nilearn_options(inputs, option, value):
+def test_compile_designs_invalid_nilearn_options(inputs, option, value):
     """Verify compile designs contextualizes invalid Nilearn options."""
     events, _ = inputs
     data = from_arrays(np.zeros((20, 2)), events, tr=2.0)
@@ -228,7 +228,7 @@ def _task_model_data():
     return from_arrays(signals, events, frame_times=times, confounds=confounds)
 
 
-def test_compile_designs_with_task_model_uses_nilearn_task_columns_and_nuisance():
+def test_compile_designs_with_task_model():
     """Verify compile designs with task model uses Nilearn task columns and nuisance."""
     from boldtailor._task_design import expand_events
 
@@ -277,7 +277,7 @@ def test_compile_designs_with_task_model_uses_nilearn_task_columns_and_nuisance(
         )
 
 
-def test_compile_designs_with_task_model_reports_data_errors_with_run():
+def test_compile_designs_task_model_error_context():
     """Verify compile designs with task model reports data errors with run."""
     data = _task_model_data()
     model = ModelSpec(
@@ -292,7 +292,7 @@ def test_compile_designs_with_task_model_reports_data_errors_with_run():
         compile_designs(data, model)
 
 
-def test_plain_string_hrf_keeps_confound_names_ending_in_kernel(inputs):
+def test_string_hrf_preserves_kernel_confound_name(inputs):
     """Verify plain string HRF keeps confound names ending in kernel."""
     events, confounds = inputs
     confounds = confounds.rename(columns={"trans_x": "face_kernel"})

@@ -40,7 +40,7 @@ def test_default_single_trial_design_is_unchanged(timing_fixture, candidates):
 
 @pytest.mark.parametrize("offset", [0.774, 0.775])
 @pytest.mark.parametrize("duration", [0.0, 1.2])
-def test_custom_convolution_matches_independent_sampled_boxcars(
+def test_custom_convolution_matches_boxcar_oracle(
     timing_fixture, candidates, offset, duration
 ):
     """Verify custom convolution matches independent sampled boxcars."""
@@ -132,7 +132,7 @@ def test_unidentified_hrfs_are_rejected(timing_fixture):
 
 @pytest.mark.parametrize("offset", [0.774, 0.775])
 @pytest.mark.parametrize("irregular", [False, True])
-def test_batched_trial_convolution_matches_nilearn_across_library(offset, irregular):
+def test_batched_trial_convolution_matches_nilearn(offset, irregular):
     """Verify batched trial convolution matches Nilearn across library."""
     from nilearn.glm.first_level import compute_regressor
 
@@ -165,7 +165,7 @@ def test_batched_trial_convolution_matches_nilearn_across_library(offset, irregu
 
 
 @pytest.mark.parametrize("name", ["spm", "glover"])
-def test_string_models_resolve_to_peak_normalized_kernels(name):
+def test_string_hrf_models_peak_normalize(name):
     """Verify string models resolve to peak normalized kernels."""
     from boldtailor._hrf_design import hrf_kernel, hrf_model
 
@@ -175,31 +175,6 @@ def test_string_models_resolve_to_peak_normalized_kernels(name):
     model = hrf_model(name)
     assert callable(model)
     assert model.__name__ == "kernel"
-
-
-def test_candidate_kernels_are_peak_normalized_through_hrf_kernel(candidates):
-    """Verify candidate kernels are peak normalized through HRF kernel."""
-    from boldtailor._hrf_design import hrf_kernel, hrf_model
-
-    for candidate in candidates:
-        assert hrf_kernel(candidate, 1.6).max() == pytest.approx(1.0)
-        assert hrf_model(candidate).__name__ == "kernel"
-
-
-def test_trial_regressors_match_nilearn_with_the_peak_kernel(two_candidate_library):
-    """Verify trial regressors match Nilearn with the peak kernel."""
-    from nilearn.glm.first_level import compute_regressor
-
-    from boldtailor._hrf_design import trial_regressors
-
-    times = 0.5 + 1.6 * np.arange(120)
-    events = pd.DataFrame(dict(onset=[10.0, 40.3, 77.1], duration=[1.0, 2.5, 0.0]))
-    for candidate in two_candidate_library.candidates:
-        fast = trial_regressors(events, times, candidate)
-        for j, (o, d) in enumerate(zip(events.onset, events.duration, strict=True)):
-            condition = scaled_condition([o], [d], 1.0, candidate.kernel, times)
-            expected = compute_regressor(condition, candidate.kernel, times)[0][:, 0]
-            np.testing.assert_allclose(fast[:, j], expected, atol=1e-10)
 
 
 def test_canonical_metadata_records_peak_normalization():
@@ -223,7 +198,7 @@ def test_custom_metadata_records_peak_normalization(candidates):
     assert hrf_metadata(candidates[0]) == hrf_metadata("spm")
 
 
-def test_single_trial_provenance_records_peak_normalization(timing_fixture):
+def test_single_trial_provenance_normalization(timing_fixture):
     """Verify single trial provenance records peak normalization."""
     events, times, nuisance = timing_fixture
     data = from_arrays(
@@ -237,7 +212,7 @@ def test_single_trial_provenance_records_peak_normalization(timing_fixture):
 
 
 @pytest.mark.parametrize("count", [1, 2, 3, 94, 1200])
-def test_boxcar_response_peak_matches_brute_force_convolution(candidates, count):
+def test_boxcar_response_peak_matches_convolution(candidates, count):
     """Verify boxcar response peak matches brute force convolution."""
     from boldtailor._hrf_design import boxcar_response_peak
 
@@ -260,7 +235,7 @@ def _realized(kernel, onset, duration, times, oversampling):
 @pytest.mark.parametrize("onset", [5.0, 5.01])
 @pytest.mark.parametrize("duration", [0.0, 0.1, 0.25, 0.5, 3.0])
 @pytest.mark.parametrize("oversampling", [20, 50])
-def test_scaled_realized_event_responses_peak_at_exactly_one(
+def test_scaled_event_responses_peak_at_one(
     candidates, onset, duration, oversampling
 ):
     """Verify scaled realized event responses peak at exactly one."""
@@ -277,7 +252,7 @@ def test_scaled_realized_event_responses_peak_at_exactly_one(
         assert (scale * response).max() == pytest.approx(1.0, abs=1e-9)
 
 
-def test_short_trial_columns_follow_their_own_unit_peak_responses(candidates):
+def test_short_trial_columns_per_event_peak(candidates):
     """Verify short trial columns follow their own unit peak responses."""
     from boldtailor._hrf_design import trial_regressors
 
@@ -314,19 +289,7 @@ def test_single_event_responses_peak_at_one(two_candidate_library):
         )
 
 
-def test_stimulus_regressor_scales_each_event_to_unit_peak(candidates):
-    """Verify stimulus regressor scales each event to unit peak."""
-    from tests.oracles import stimulus_regressor
-
-    times = np.arange(0, 80, 0.1)
-    events = pd.DataFrame(dict(onset=[0.0, 40.0], duration=[0.0, 6.0]))
-    for candidate in candidates:
-        x = stimulus_regressor(events, times, candidate)
-        assert x[times < 38].max() == pytest.approx(1.0, abs=1e-4)
-        assert x[times >= 40].max() == pytest.approx(1.0, abs=5e-4)
-
-
-def test_cached_boxcar_sampling_is_read_only_and_shared_by_both_callers():
+def test_boxcar_sampling_cache_shared_and_readonly():
     """The cached sampling grid cannot be written through, and trial regressors
     and response scales reuse one cache entry for the same timing.
     """

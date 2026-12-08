@@ -12,7 +12,7 @@ from tests.reml_oracles import dense_fit, dense_criterion
 
 
 @pytest.mark.parametrize("rho", [0.0, 0.3])
-def test_public_selection_matches_dense_restricted_likelihood(rho):
+def test_public_selection_matches_dense_reml(rho):
     """Independent error contrasts recover the winner and canonical improvement."""
     data, library, designs = small_reml_problem(n_features=1, rho=rho)
     fixed = [np.column_stack([np.ones(48), designs[0].sum(axis=1)])] * 2
@@ -60,7 +60,7 @@ def test_waveform_recovery_improves_with_trial_signal():
     assert scores[2] >= scores[1]
 
 
-def test_reference_mean_misspecification_changes_apparent_trial_variance():
+def test_wrong_reference_mean_inflates_variance():
     """A wrong mean shape can be absorbed as trial covariance even with no effects."""
     data, library, _ = small_reml_problem(n_features=64, effect=0, mean_id=1)
     fits = [

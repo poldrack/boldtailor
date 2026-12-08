@@ -275,7 +275,7 @@ def _assert_context_reset():
 
 
 @pytest.mark.parametrize("name", ENTRY_POINTS)
-def test_success_logs_started_then_completed_with_one_execution_id(
+def test_success_logs_started_and_completed(
     name, run_entry_point, caplog
 ):
     """Verify success logs started then completed with one execution id."""
@@ -292,7 +292,7 @@ def test_success_logs_started_then_completed_with_one_execution_id(
 
 
 @pytest.mark.parametrize("name", ENTRY_POINTS)
-def test_completion_log_and_provenance_share_operation_identity(
+def test_completion_log_matches_provenance_identity(
     name, run_entry_point, caplog
 ):
     """Verify completion log and provenance share operation identity."""
@@ -336,7 +336,7 @@ def test_late_failure_logs_failed_and_never_completed(
 
 
 @pytest.mark.parametrize("name", ENTRY_POINTS)
-def test_early_argument_failure_logs_failed_and_never_completed(
+def test_early_argument_failure_logs_failed(
     name, run_bad_argument, caplog
 ):
     """Verify early argument failure logs failed and never completed."""
@@ -403,7 +403,7 @@ def sourced_calls(selected_fixture, selected_glm_problem, complete_sources):
     "name",
     ["hrf_independent_evaluation", "selected_hrf_single_trial", "selected_glm_fit"],
 )
-def test_analysis_ids_do_not_depend_on_the_software_environment(
+def test_analysis_fingerprint_ignores_software_env(
     name, sourced_calls, monkeypatch
 ):
     """Verify analysis ids do not depend on the software environment."""

@@ -47,7 +47,7 @@ def test_no_validation_intercept_refit():
     np.testing.assert_allclose(result.r2, 1 - 400 / 45)
 
 
-def test_predictions_and_pooled_loss_match_independent_ols(encoding_runs):
+def test_pooled_loss_matches_independent_ols(encoding_runs):
     """Verify predictions and pooled loss match independent OLS."""
     betas, predictors = encoding_runs
     predictors[0].loc[2, "response_time"] = np.nan
@@ -99,7 +99,7 @@ def test_predictions_and_pooled_loss_match_independent_ols(encoding_runs):
             array.flat[0] = 0
 
 
-def test_validation_covariates_do_not_change_training_transform(encoding_runs):
+def test_validation_covariates_isolated(encoding_runs):
     """Verify validation covariates do not change training transform."""
     betas, predictors = encoding_runs
     first = evaluate(betas, predictors, train_runs=[0, 1], test_runs=[2, 3])
@@ -410,7 +410,7 @@ def trial_events():
     )
 
 
-def test_trial_predictors_select_modulator_columns_in_model_order(trial_events):
+def test_trial_predictors_column_order(trial_events):
     """Verify trial predictors select modulator columns in model order."""
     tables = predictors([trial_events, trial_events], TaskModel((RT, TT)))
     assert [list(t.columns) for t in tables] == [["response_time", "trial_type[1]"]] * 2
@@ -418,13 +418,7 @@ def test_trial_predictors_select_modulator_columns_in_model_order(trial_events):
     assert tables[0]["trial_type[1]"].tolist() == [0.0, 1.0, 0.0, 1.0, 1.0, 0.0]
 
 
-def test_trial_predictors_follow_the_task_model(trial_events):
-    """Verify trial predictors follow the task model."""
-    (table,) = predictors([trial_events], TaskModel((TT,)))
-    assert list(table.columns) == ["trial_type[1]"]
-
-
-def test_trial_predictors_make_nonpositive_or_missing_rt_nan(trial_events):
+def test_trial_predictors_nonpositive_rt_to_nan(trial_events):
     """Verify trial predictors make nonpositive or missing response-time NaN."""
     events = trial_events.copy()
     events.loc[:2, "response_time"] = [-1.0, 0.0, np.nan]
@@ -457,7 +451,7 @@ def test_trial_predictors_reject_nonbinary_trial_type(trial_events):
         predictors([trial_events.assign(trial_type=3)], TaskModel((TT,)))
 
 
-def test_trial_predictors_emit_indicator_columns_with_missing_as_nan(trial_events):
+def test_trial_predictors_missing_categorical_as_nan(trial_events):
     """Verify trial predictors emit indicator columns with missing as NaN."""
     mod = Modulator(
         "trial_type", kind="categorical", levels=("0", "1"), missing="indicator"

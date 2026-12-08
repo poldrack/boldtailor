@@ -92,7 +92,7 @@ def _nonzero_unit_columns(design):
     st.floats(min_value=1e-200, max_value=1e200),
     st.integers(-40, 40),
 )
-def test_rank_tolerance_scales_with_the_norm_and_ignores_orientation(n, p, norm, k):
+def test_rank_tolerance_symmetry_and_scaling(n, p, norm, k):
     """Verify rank tolerance scales with the norm and ignores orientation."""
     tolerance = rank_tolerance((n, p), norm)
     assert tolerance == rank_tolerance((p, n), norm) > 0
@@ -118,7 +118,7 @@ def test_basis_is_orthonormal_with_the_rank_of_the_span(params):
 
 @PROPERTY_SETTINGS
 @given(designs())
-def test_amplification_starts_at_one_and_does_not_decrease(params):
+def test_amplification_monotonic_from_one(params):
     """Verify amplification starts at one and does not decrease."""
     amplification = conditioned_basis(_build(params)[0])[1]
     assume(amplification.size > 0)
@@ -139,7 +139,7 @@ def test_basis_contains_every_column_of_the_design(params):
 
 @PROPERTY_SETTINGS
 @given(designs(), st.lists(DECADES, min_size=8, max_size=8))
-def test_basis_rank_and_amplification_ignore_column_units(params, decades):
+def test_basis_invariant_to_column_units(params, decades):
     """Verify basis rank and amplification ignore column units."""
     design, _ = _build(params)
     rescaled = design * 10.0 ** np.array(decades[: params["p"]])
@@ -153,7 +153,7 @@ def test_basis_rank_and_amplification_ignore_column_units(params, decades):
 
 @PROPERTY_SETTINGS
 @given(designs(), st.randoms(use_true_random=False))
-def test_basis_span_and_amplification_ignore_column_order(params, shuffler):
+def test_basis_invariant_to_column_order(params, shuffler):
     """Verify basis span and amplification ignore column order."""
     design, _ = _build(params)
     order = list(range(params["p"]))
@@ -180,7 +180,7 @@ def test_zero_columns_change_nothing(params, position, count):
 
 @PROPERTY_SETTINGS
 @given(designs(kinds=("plain", "collinear")), DECADES)
-def test_a_column_inside_the_span_leaves_the_span_unchanged(params, decade):
+def test_in_span_column_preserves_basis(params, decade):
     """Verify a column inside the span leaves the span unchanged."""
     design, rng = _build(params)
     unit = _nonzero_unit_columns(design)
@@ -194,7 +194,7 @@ def test_a_column_inside_the_span_leaves_the_span_unchanged(params, decade):
 
 @PROPERTY_SETTINGS
 @given(st.integers(1, 60), st.integers(0, 5))
-def test_a_design_without_nonzero_columns_has_an_empty_basis(n, p):
+def test_zero_design_returns_empty_basis(n, p):
     """Verify a design without nonzero columns has an empty basis."""
     basis, amplification = conditioned_basis(np.zeros((n, p)))
     assert basis.shape == (n, 0) and amplification.shape == (0,)
@@ -209,7 +209,7 @@ def _signals(rng, n, decade=0.0):
 
 @PROPERTY_SETTINGS
 @given(designs(), DECADES)
-def test_residuals_are_orthogonal_to_the_basis_and_not_longer(params, decade):
+def test_residuals_orthogonal_and_contractive(params, decade):
     """Verify residuals are orthogonal to the basis and not longer."""
     design, rng = _build(params)
     basis = orthonormal_basis(design)
@@ -223,7 +223,7 @@ def test_residuals_are_orthogonal_to_the_basis_and_not_longer(params, decade):
 
 @PROPERTY_SETTINGS
 @given(designs(), DECADES)
-def test_residualising_twice_changes_nothing_beyond_rounding(params, decade):
+def test_residualise_is_idempotent(params, decade):
     """Verify residualising twice changes nothing beyond rounding."""
     design, rng = _build(params)
     basis = orthonormal_basis(design)
@@ -272,7 +272,7 @@ def _projected(design, signals):
 
 @PROPERTY_SETTINGS
 @given(designs(), DECADES)
-def test_project_out_agrees_with_residualise_and_orders_its_floors(params, decade):
+def test_project_out_residual_and_floor_order(params, decade):
     """Verify project out agrees with residualise and orders its floors."""
     design, rng = _build(params)
     signals = _signals(rng, params["n"], decade)
@@ -285,7 +285,7 @@ def test_project_out_agrees_with_residualise_and_orders_its_floors(params, decad
 
 @PROPERTY_SETTINGS
 @given(designs(), DECADES)
-def test_rounding_floor_is_a_fixed_fraction_of_the_signal_energy(params, decade):
+def test_rounding_floor_proportional_to_energy(params, decade):
     """Verify rounding floor is a fixed fraction of the signal energy."""
     design, rng = _build(params)
     signals = _signals(rng, params["n"], decade)
@@ -387,7 +387,7 @@ def test_span_signals_stay_below_the_uncertainty_floor(params, heavy):
 
 @PROPERTY_SETTINGS
 @given(designs(kinds=("plain", "redundant", "zero_column")), st.floats(0.0, 6.0))
-def test_span_signals_of_well_conditioned_designs_are_below_rounding(params, heavy):
+def test_well_conditioned_span_below_rounding_floor(params, heavy):
     """With unit columns that are not nearly collinear, whatever their units,
     the plain rounding floor is enough: such signals have no resolved residual energy.
     """
@@ -406,7 +406,7 @@ def _unit_residuals(rng, basis):
 
 @PROPERTY_SETTINGS
 @given(designs(), st.floats(min_value=0.0, max_value=6.0))
-def test_unit_residual_survives_a_span_shift_in_any_column_units(params, decade):
+def test_unit_residual_survives_span_shift(params, decade):
     """A unit residual beside a span component up to 1e6 times larger stays
     resolved and keeps its energy, as long as the columns are not so nearly
     collinear that the span itself is uncertain at that level."""
@@ -425,7 +425,7 @@ def test_unit_residual_survives_a_span_shift_in_any_column_units(params, decade)
 
 @PROPERTY_SETTINGS
 @given(designs(), DECADES)
-def test_a_basis_vector_raises_the_floor_by_its_own_amplification(params, decade):
+def test_basis_vector_scales_uncertainty_floor(params, decade):
     """A signal along one basis vector has uncertainty floor amplification**2
     times its rounding floor: the weight is applied direction by direction."""
     design, _ = _build(params)
@@ -437,7 +437,7 @@ def test_a_basis_vector_raises_the_floor_by_its_own_amplification(params, decade
 
 @PROPERTY_SETTINGS
 @given(designs(kinds=("collinear",)), st.floats(min_value=-3.0, max_value=3.0))
-def test_span_signals_along_a_weak_direction_stay_below_uncertainty(params, decade):
+def test_weak_collinear_span_below_uncertainty(params, decade):
     """Loading the direction that nearly collinear columns barely determine
     is the worst case for the computed span; the amplified floor covers it."""
     assume(params["p"] > 1)
@@ -452,7 +452,7 @@ def test_span_signals_along_a_weak_direction_stay_below_uncertainty(params, deca
 
 @PROPERTY_SETTINGS
 @given(designs(kinds=("plain", "redundant", "zero_column")))
-def test_residual_eleven_decades_below_the_span_component_is_resolved(params):
+def test_tiny_residual_resolved_above_uncertainty(params):
     """The resolvable range, stated outright: for columns that are not nearly
     collinear, a residual 1e-11 times the span component is still resolved."""
     design, rng = _build(params)

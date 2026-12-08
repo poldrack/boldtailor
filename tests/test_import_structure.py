@@ -106,7 +106,7 @@ def test_package_import_graph_has_no_cycles(imports):
         pytest.fail(f"import cycle: {' -> '.join(error.args[1])}")
 
 
-def test_no_module_imports_a_private_name_of_another_module(imports):
+def test_no_cross_module_private_imports(imports):
     """A leading underscore means module-private, so no other module imports it."""
     offenders = [
         f"{item.importer}:{item.line} imports {item.target}.{item.name}"
@@ -116,7 +116,7 @@ def test_no_module_imports_a_private_name_of_another_module(imports):
     assert not offenders, "\n".join(sorted(offenders))
 
 
-def test_package_imports_are_at_module_level_outside_the_cli(imports):
+def test_no_lazy_imports_outside_cli(imports):
     """Only the CLI defers package imports; elsewhere every dependency is visible."""
     offenders = [
         f"{item.importer}:{item.line} lazily imports {item.target}"

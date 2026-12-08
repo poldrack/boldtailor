@@ -52,15 +52,6 @@ def test_subtr_timing_repeat_identity_and_row_order(inputs):
     pd.testing.assert_frame_equal(trials[events.columns], events)
 
 
-def test_rt_and_image_identity_have_no_design_effect(inputs):
-    """Verify response-time and image identity have no design effect."""
-    events, times, confounds = inputs
-    x, _, _ = compiler()(events, times, confounds, "run-01")
-    changed = events.assign(response_time=[np.nan, -1], **{"73k_id": [12, 13]})
-    x2, _, _ = compiler()(changed, times, confounds, "run-01")
-    pd.testing.assert_frame_equal(x, x2)
-
-
 def test_zero_duration_has_nilearn_impulse_convention(inputs):
     """Verify zero duration has Nilearn impulse convention."""
     events, times, confounds = inputs

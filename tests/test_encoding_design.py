@@ -30,7 +30,7 @@ def problem(ridge_problem):
 
 
 @pytest.mark.parametrize("mode", ["within_run", "absolute"])
-def test_scoring_a_prepared_design_matches_the_one_step_evaluation(problem, mode):
+def test_prepared_design_matches_one_step_eval(problem, mode):
     """Preparing first and scoring later is the same computation."""
     predictors, betas = problem
     design = EncodingDesign.prepare(
@@ -48,7 +48,7 @@ def test_scoring_a_prepared_design_matches_the_one_step_evaluation(problem, mode
     assert actual.encoding_mode == mode
 
 
-def test_a_design_holds_only_predictor_statistics_and_is_frozen(problem):
+def test_encoding_design_reusable_and_immutable(problem):
     """The design depends on predictors alone, so it can score many beta sets."""
     predictors, betas = problem
     design = EncodingDesign.prepare(predictors, train_runs=[0, 1, 2], test_runs=[3])
@@ -67,7 +67,7 @@ def test_a_design_holds_only_predictor_statistics_and_is_frozen(problem):
     np.testing.assert_array_equal(again.r2, first.r2)
 
 
-def test_preparation_rejects_what_the_one_step_evaluation_rejects(problem):
+def test_encoding_design_validation_stages(problem):
     """Invalid splits and rank-deficient predictors fail before any betas are seen."""
     predictors, betas = problem
     with pytest.raises(ValueError, match="disjoint"):
@@ -80,7 +80,7 @@ def test_preparation_rejects_what_the_one_step_evaluation_rejects(problem):
         design.score([b[:-1] for b in betas])
 
 
-def test_ridge_cv_prepares_one_design_and_one_table_copy_per_fold(
+def test_ridge_cv_prepares_design_once_per_fold(
     ridge_problem, monkeypatch
 ):
     """Neither the encoding design nor the run tables depend on the candidate."""

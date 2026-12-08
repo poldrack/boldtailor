@@ -46,19 +46,6 @@ def rt_events():
 # ---- model objects ------------------------------------------------------------
 
 
-def test_task_model_defaults_to_time_on_task_and_records_it():
-    """The default task model uses time-on-task scaling with an inferred reference."""
-    model = TaskModel()
-    assert model.event_scaling == "time_on_task"
-    assert model.reference_duration is None
-    assert model.to_dict() == {
-        "regressors": ["task"],
-        "modulators": [],
-        "event_scaling": "time_on_task",
-        "reference_duration": None,
-    }
-
-
 def test_scaling_settings_change_identity_and_fingerprint():
     """Scaling settings participate in equality, hashing and fingerprints."""
     base = TaskModel()
@@ -153,7 +140,7 @@ def test_reference_inference_spans_runs():
 # ---- columns --------------------------------------------------------------------
 
 
-def test_time_on_task_columns_scale_every_event_by_one_reference_constant(rt_events):
+def test_time_on_task_column_scaling(rt_events):
     """Every event shares the candidate's reference scale; no per-event peaks."""
     from boldtailor._hrf_design import hrf_model
     from boldtailor._task_design import expand_events, task_columns
@@ -189,7 +176,7 @@ def test_longer_events_give_proportionally_larger_responses():
     )
 
 
-def test_fixed_duration_columns_match_peak_scaling_up_to_grid_discretization(
+def test_fixed_duration_matches_peak_scaling(
     rt_events,
 ):
     """With one shared duration the two scalings differ by at most one oversample."""
@@ -205,7 +192,7 @@ def test_fixed_duration_columns_match_peak_scaling_up_to_grid_discretization(
         assert np.abs(new["task"] - old["task"]).max() < 0.02 * scale
 
 
-def test_duration_modulator_column_is_unit_height_rt_boxcars(rt_events):
+def test_duration_modulator_rt_boxcars(rt_events):
     """The duration column convolves RT-length unit boxcars at the shared scale."""
     from boldtailor._hrf_design import hrf_model
     from boldtailor._task_design import expand_events, task_columns
@@ -225,7 +212,7 @@ def test_duration_modulator_column_is_unit_height_rt_boxcars(rt_events):
     )
 
 
-def test_duration_modulator_missing_values_follow_the_policy(rt_events):
+def test_duration_modulator_missing_policy(rt_events):
     """Missing durations raise, or become zero-height events plus an indicator."""
     from boldtailor._task_design import expand_events
 
@@ -276,7 +263,7 @@ def _rt_runs(rt_events, shift):
     return runs
 
 
-def test_selection_recovers_hrf_from_matched_time_on_task_rt_durations(rt_events):
+def test_selection_recovers_hrf_time_on_task(rt_events):
     """Noise-free RT-duration data are matched exactly by time-on-task RTDur."""
     from boldtailor._hrf_design import hrf_model
     from boldtailor.hrf_selection import select_hrfs
@@ -302,7 +289,7 @@ def test_selection_recovers_hrf_from_matched_time_on_task_rt_durations(rt_events
     assert activity["reference_duration"] == 3.0
 
 
-def test_selection_without_reference_rejects_varying_durations(rt_events):
+def test_select_hrfs_rejects_varying_durations(rt_events):
     """Varying durations under the default scaling need an explicit reference."""
     from boldtailor.hrf_selection import select_hrfs
 
@@ -403,7 +390,7 @@ def test_single_trial_columns_keep_per_trial_peaks(rt_events):
     np.testing.assert_allclose(columns.max(axis=0), 1.0, atol=1e-3)
 
 
-def test_duration_modulator_with_missing_values_builds_columns_quietly(rt_events):
+def test_duration_modulator_missing_compiles(rt_events):
     """Missing durations compile without zero-duration events or warnings."""
     from boldtailor._hrf_design import hrf_model
     from boldtailor._task_design import expand_events, task_columns

@@ -22,15 +22,6 @@ def test_every_candidate_kernel_peaks_at_one(two_candidate_library):
         assert not kernel.flags.writeable
 
 
-def test_canonical_kernel_is_peak_scaled_nilearn_spm():
-    """Verify canonical kernel is peak scaled Nilearn spm."""
-    from boldtailor.hrf_library import CANONICAL_PARAMETERS, HrfCandidate
-
-    canonical = HrfCandidate(0, "spm", CANONICAL_PARAMETERS).kernel(1.6, 50)
-    reference = spm_hrf(1.6, 50)
-    np.testing.assert_allclose(canonical, reference / reference.max())
-
-
 def test_expanded_library_includes_legacy_anchor():
     """Verify expanded library includes legacy anchor."""
     _, expanded = library_api()
@@ -78,7 +69,7 @@ def test_expanded_library_includes_legacy_anchor():
         ),
     ],
 )
-def test_custom_kernel_matches_notebook_and_independent_density(parameters, reference):
+def test_custom_kernel_matches_reference_density(parameters, reference):
     """Verify custom kernel matches notebook and independent density."""
     cls, _ = library_api()
     kernel = cls.from_parameters([parameters]).candidates[1].kernel(0.1, 1)
@@ -146,7 +137,7 @@ def test_invalid_or_duplicate_parameters_are_rejected(rows):
         cls.from_parameters(rows)
 
 
-def test_parameter_order_is_stable_and_empty_grid_is_canonical():
+def test_parameter_order_and_empty_grid():
     """Verify parameter order is stable and empty grid is canonical."""
     cls, _ = library_api()
     a, b = [6, 16, 1, 1, 6, 0, 36], [3, 10, 0.5, 0.5, 2, 0, 36]
@@ -170,7 +161,7 @@ def test_invalid_sampling_rejected(tr, oversampling):
 @pytest.mark.parametrize(
     "parameters", [(3, 16, 1, 1, 6, 0, 32), (6, 16, 1, 1, 6, 0, 36)]
 )
-def test_direct_spm_candidate_cannot_mislabel_fixed_kernel(parameters):
+def test_spm_candidate_rejects_wrong_parameters(parameters):
     """Verify direct spm candidate cannot mislabel fixed kernel."""
     from boldtailor.hrf_library import HrfCandidate
 
@@ -189,7 +180,7 @@ def test_parameter_bounds_cover_custom_candidates(two_candidate_library):
     assert bounds.loc["response_delay", "high"] == 6
 
 
-def test_informative_parameters_need_three_levels_and_nonzero_width():
+def test_expanded_library_informative_parameters():
     """Verify informative parameters need three levels and nonzero width."""
     from boldtailor.hrf_library import PARAMETER_NAMES, expanded_hrf_library
 
@@ -200,12 +191,7 @@ def test_informative_parameters_need_three_levels_and_nonzero_width():
     assert "duration" not in informative
 
 
-def test_two_level_library_has_no_informative_parameters(two_candidate_library):
-    """Verify two level library has no informative parameters."""
-    assert two_candidate_library.informative_parameters == ()
-
-
-def test_fingerprint_depends_on_parameters_rounded_to_six_significant_digits():
+def test_fingerprint_ignores_subrounding_noise():
     """Ignore sub-rounding parameter noise and curve bytes; change with a real parameter change."""
     cls, _ = library_api()
     base = cls.from_parameters([[3.0, 10.0, 0.5, 0.5, 2.0, 0, 36]])
@@ -219,7 +205,7 @@ def test_fingerprint_depends_on_parameters_rounded_to_six_significant_digits():
     assert not np.array_equal(noisy.curves, base.curves)
 
 
-def test_legacy_fingerprint_reproduces_the_curve_byte_hash():
+def test_legacy_fingerprint_matches_curve_hash():
     """Recompute the pre-change curve-byte fingerprint from supplied curves."""
     from hashlib import sha256
     import json

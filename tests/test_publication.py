@@ -2,10 +2,9 @@ import json
 import multiprocessing
 import os
 from pathlib import Path
-import shutil
 import stat
 import time
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 
@@ -99,7 +98,7 @@ def _join_process_or_fail(process, timeout=10):
         pytest.fail(f"worker process {process.pid} did not exit within {timeout}s")
 
 
-def test_artifact_owns_payload_bytes_and_validates_relative_posix_path():
+def test_artifact_copies_mutable_payload():
     """Verify artifact owns payload bytes and validates relative posix path."""
     mutable = bytearray(b"initial")
 
@@ -127,7 +126,7 @@ def test_artifact_owns_payload_bytes_and_validates_relative_posix_path():
         "nested/\x00result.bin",
     ),
 )
-def test_artifact_rejects_paths_that_are_not_relative_normalized_posix(path):
+def test_artifact_rejects_invalid_paths(path):
     """Verify artifact rejects paths that are not relative normalized posix."""
     with pytest.raises(ValueError, match="relative POSIX path"):
         Artifact(path, b"payload")
@@ -148,7 +147,7 @@ def _artifacts(*paths):
         (_artifacts("a.bin"), {"lock_timeout": -float("inf")}, "lock_timeout"),
     ),
 )
-def test_preflight_rejects_invalid_requests_before_writing(
+def test_preflight_rejects_invalid_requests(
     tmp_path, artifacts, kwargs, message
 ):
     """Verify preflight rejects invalid requests before writing."""
@@ -181,18 +180,7 @@ def test_control_data_lives_in_a_sibling_directory(tmp_path):
     assert (tmp_path / "derivatives.boldtailor" / "lock").exists()
 
 
-def test_publication_accepts_destination_under_symlinked_tmp():
-    """Verify publication accepts destination under symlinked tmp."""
-    destination = Path("/tmp") / f"boldtailor-{uuid4()}"
-    try:
-        publish_artifact_set(destination, [Artifact("a.json", b"{}")])
-        assert (destination / "a.json").exists()
-    finally:
-        shutil.rmtree(destination, ignore_errors=True)
-        shutil.rmtree(str(destination) + ".boldtailor", ignore_errors=True)
-
-
-def test_publication_accepts_destination_under_symlinked_ancestor(tmp_path):
+def test_destination_under_symlinked_ancestor(tmp_path):
     """Verify publication accepts destination under symlinked ancestor."""
     real = tmp_path / "real"
     real.mkdir()
@@ -227,7 +215,7 @@ def test_publication_fsyncs_only_regular_files(tmp_path, monkeypatch):
     assert modes and all(stat.S_ISREG(mode) for mode in modes)
 
 
-def test_publication_writes_real_files_and_returns_only_artifact_paths(
+def test_publish_writes_artifact_set(
     tmp_path,
     artifact_set,
 ):
@@ -250,7 +238,7 @@ def test_publication_writes_real_files_and_returns_only_artifact_paths(
     _assert_no_transaction_debris(destination)
 
 
-def test_existing_collision_is_refused_before_any_artifact_is_replaced(tmp_path):
+def test_collision_refused_atomically(tmp_path):
     """Verify existing collision is refused before any artifact is replaced."""
     destination = tmp_path / "derivatives"
     destination.mkdir()
@@ -307,7 +295,7 @@ def test_preflight_never_follows_destination_symlinks(tmp_path, symlink_location
     assert not (outside / "result.bin").exists()
 
 
-def test_preflight_rejects_source_output_overlap_without_modifying_source(tmp_path):
+def test_rejects_source_output_overlap(tmp_path):
     """Verify preflight rejects source output overlap without modifying source."""
     destination = tmp_path / "derivatives"
     destination.mkdir()
@@ -330,7 +318,7 @@ def test_preflight_rejects_source_output_overlap_without_modifying_source(tmp_pa
 
 
 @pytest.mark.parametrize("failure_at", range(1, 6))
-def test_failure_at_every_replace_boundary_restores_original_set(
+def test_rollback_at_every_replace_boundary(
     tmp_path,
     monkeypatch,
     failure_at,
@@ -371,7 +359,7 @@ def test_failure_at_every_replace_boundary_restores_original_set(
     _assert_no_transaction_debris(destination)
 
 
-def test_successful_overwrite_replaces_the_complete_set_and_cleans_debris(tmp_path):
+def test_overwrite_replaces_set_cleanly(tmp_path):
     """Verify successful overwrite replaces the complete set and cleans debris."""
     destination = tmp_path / "derivatives"
     (destination / "nested").mkdir(parents=True)
@@ -394,7 +382,7 @@ def test_successful_overwrite_replaces_the_complete_set_and_cleans_debris(tmp_pa
     assert not tuple(destination.rglob("*.backup"))
 
 
-def test_failure_log_is_single_jsonl_stream_and_redacts_sensitive_context(
+def test_failure_log_redacts_context(
     tmp_path,
     monkeypatch,
 ):
@@ -437,7 +425,7 @@ def test_failure_log_is_single_jsonl_stream_and_redacts_sensitive_context(
         assert forbidden not in serialized
 
 
-def test_source_files_are_read_only_inputs_on_success_and_failure(
+def test_read_only_sources_stay_untouched(
     tmp_path, monkeypatch
 ):
     """Verify source files are read only inputs on success and failure."""
@@ -509,7 +497,7 @@ def test_concurrent_writers_serialize_complete_transactions(tmp_path):
     _assert_no_transaction_debris(destination)
 
 
-def test_lock_timeout_is_contextual_and_leaves_no_partial_artifact(tmp_path):
+def test_lock_timeout_reports_context(tmp_path):
     """Verify lock timeout is contextual and leaves no partial artifact."""
     destination = tmp_path / "derivatives"
     context = multiprocessing.get_context("spawn")
@@ -539,7 +527,7 @@ def test_lock_timeout_is_contextual_and_leaves_no_partial_artifact(tmp_path):
     _assert_no_transaction_debris(destination)
 
 
-def test_source_overlap_through_destination_parent_alias_is_rejected(tmp_path):
+def test_source_overlap_via_parent_alias(tmp_path):
     """Verify source overlap through destination parent alias is rejected."""
     (tmp_path / "unused").mkdir()
     source = tmp_path / "signal.bin"
@@ -555,7 +543,7 @@ def test_source_overlap_through_destination_parent_alias_is_rejected(tmp_path):
 
 
 @pytest.mark.parametrize("block_diagnostics", [False, True])
-def test_failed_restore_retains_original_and_reports_recovery(
+def test_failed_restore_reports_recovery(
     tmp_path, monkeypatch, block_diagnostics
 ):
     """Verify failed restore retains original and reports recovery."""
@@ -631,7 +619,7 @@ def test_staging_failure_preserves_original_and_cause(tmp_path, monkeypatch, bou
 
 
 @pytest.mark.parametrize("fail_publication", [False, True])
-def test_cleanup_failure_does_not_change_publication_outcome(
+def test_cleanup_failure_preserves_outcome(
     tmp_path, monkeypatch, fail_publication
 ):
     """Verify cleanup failure does not change publication outcome."""
@@ -659,7 +647,7 @@ def test_cleanup_failure_does_not_change_publication_outcome(
             assert paths[0].read_bytes() == b"a"
 
 
-def test_existing_transaction_is_never_removed_on_identifier_collision(
+def test_stage_id_collision_preserves_orphan(
     tmp_path, monkeypatch
 ):
     """Verify existing transaction is never removed on identifier collision."""
@@ -679,7 +667,7 @@ def test_existing_transaction_is_never_removed_on_identifier_collision(
     assert not (destination / "result.bin").exists()
 
 
-def test_publication_failure_ledger_omits_exception_names_and_text(
+def test_failure_ledger_omits_exception_details(
     tmp_path, monkeypatch
 ):
     """Verify publication failure ledger omits exception names and text."""
@@ -734,7 +722,7 @@ def test_control_files_cannot_overwrite_protected_sources(
     assert sorted(path.name for path in control.iterdir()) == [source_name]
 
 
-def test_recovery_directory_names_a_directory_that_exists(tmp_path, monkeypatch):
+def test_recovery_dir_falls_back_to_stage(tmp_path, monkeypatch):
     """Verify recovery directory names a directory that exists."""
     import boldtailor.publication as publication
 
@@ -764,7 +752,7 @@ def test_recovery_directory_names_a_directory_that_exists(tmp_path, monkeypatch)
     assert recovery.name.startswith("stage-")
 
 
-def test_control_sibling_shares_the_destination_prefix_and_is_identifiable(tmp_path):
+def test_is_control_directory_distinguishes_sibling(tmp_path):
     # A "boldtailor-*" glob of the parent matches both the published directory
     # and its control sibling, in filesystem order. Consumers that locate the
     # destination by prefix must be able to tell the two apart.

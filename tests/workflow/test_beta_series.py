@@ -89,7 +89,7 @@ def altered_runs(runs, parity, rt_shift):
 # --- shared-alpha CV --------------------------------------------------------
 
 
-def test_block_size_and_parallelism_preserve_global_choice(session, cv_library):
+def test_parallel_block_size_preserves_cv(session, cv_library):
     """Verify block size and parallelism preserve global choice."""
     serial = fit_alpha(session, cv_library)
     parallel = fit(session, cv_library, alphas=[0.0, 0.1, 1.0], block_size=3, n_jobs=2)
@@ -228,7 +228,7 @@ def test_rt_switch_reaches_every_ridge_selection(session, cv_library):
         assert evaluation.selection_task_model == narrow.to_dict()
 
 
-def test_selection_model_leaves_predictors_and_fits_on_the_full_model(
+def test_selection_model_preserves_full_predictors(
     session, cv_library
 ):
     """Verify selection model leaves predictors and fits on the full model."""
@@ -333,7 +333,7 @@ def assert_fractional_final(result, runs, data, library, model):
     assert decision and link["tuning_analysis_fingerprint"] == decision
 
 
-def test_fraction_blocks_workers_and_missing_rt_preserve_results(session, cv_library):
+def test_fractional_cv_parallel_and_missing_rt(session, cv_library):
     """Verify fraction blocks workers and missing response-time preserve results."""
     root, runs, model = session
     runs = [
@@ -360,7 +360,7 @@ def test_fraction_blocks_workers_and_missing_rt_preserve_results(session, cv_lib
 
 
 @pytest.mark.parametrize("parity,scope", [(0, "odd_to_even"), (1, "even_to_odd")])
-def test_outer_fraction_choices_and_training_coefficients_are_isolated(
+def test_fractional_outer_data_isolated(
     session, cv_library, parity, scope
 ):
     """Verify outer fraction choices and training coefficients are isolated."""
@@ -538,7 +538,7 @@ ESTIMATOR = {
 
 
 @pytest.mark.parametrize("mode", ["off", "fixed", "cv", "fractional_cv"])
-def test_fit_beta_models_yields_one_model_per_hrf_and_estimator(
+def test_fit_beta_models_by_ridge_mode(
     six_run_dataset, cv_library, settings_for, mode
 ):
     """Verify fit beta models yields one model per HRF and estimator."""
@@ -575,7 +575,7 @@ def test_fit_beta_models_yields_one_model_per_hrf_and_estimator(
         assert item.fractional == (item.estimator == "FractionalCV")
 
 
-def test_cv_models_keep_rt_in_fits_and_predictors_when_selection_excludes_it(
+def test_cv_models_keep_rt_without_selection_rt(
     six_run_dataset, cv_library, settings_for
 ):
     """Verify cross-validation models keep response-time in fits and predictors when
@@ -639,7 +639,7 @@ def unlinked_fit():
     )
 
 
-def test_final_provenance_returns_new_records_without_mutating_input(unlinked_fit):
+def test_link_final_provenance_immutability(unlinked_fit):
     """Verify final provenance returns new records without mutating input."""
     decision = _tuning(False)
     before = deepcopy(unlinked_fit.provenance)
@@ -704,7 +704,7 @@ def test_encoding_mode_does_not_require_last_activity(unlinked_fit):
     )
 
 
-def test_reml_nested_workflow_preserves_method_and_outer_isolation(session, cv_library):
+def test_reml_nested_cv_isolation(session, cv_library):
     """Inner, outer, and final selections use REML without outer-test leakage."""
     from boldtailor.hrf_options import RemlHrfOptions
 
@@ -758,7 +758,7 @@ def fold_selection_models(result):
 
 @pytest.mark.parametrize("narrowed", [False, True])
 @pytest.mark.parametrize("fractional", [False, True])
-def test_cv_inner_folds_select_hrfs_with_the_selection_model(
+def test_cv_inner_folds_use_selection_model(
     session, cv_library, narrowed, fractional
 ):
     """Inner tuning folds score HRFs with the same selection model as the outer
@@ -801,7 +801,7 @@ def tuned_indices(result, scope):
 
 
 @pytest.mark.parametrize("supplied", [False, True])
-def test_cv_path_uses_the_session_blocks_without_constant_grayordinates(
+def test_cv_excludes_constant_grayordinates(
     session, supplied
 ):
     """CV tuning, evaluation and refit use the nonconstant session blocks,

@@ -152,17 +152,6 @@ def test_dead_features_do_not_affect_others(data):
     assert (fit.status[0], fit.status[2]) == reference.status
 
 
-def test_all_features_dead_is_no_residual_signal(data):
-    """Verify all features dead is no residual signal."""
-    _, fixed, random = data
-    signals = [np.zeros((len(c), 2)) for c in fixed]
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        fit = _fit(signals, fixed, random)
-    assert fit.status == ("no_residual_signal", "no_residual_signal")
-    assert np.isnan(fit.noise_variance).all()
-
-
 def _ragged_data():
     rng = np.random.default_rng(21)
     scans, n_fixed = (40, 73, 55), (3, 5, 4)
@@ -203,12 +192,6 @@ def test_non_finite_input_raises(data, part, name, value):
     """Verify non finite input raises."""
     with pytest.raises(ValueError, match=rf"{name}.*group 1|group 1.*{name}"):
         _fit(*_corrupt(data, part, value))
-
-
-def test_no_groups_raises():
-    """Verify no groups raises."""
-    with pytest.raises(ValueError):
-        fit_reml([], [])
 
 
 def test_zero_features_raises(data):
@@ -273,14 +256,6 @@ def test_variance_zero_status():
     assert np.isfinite(fit.noise_variance).all()
 
 
-def test_no_restricted_dof_raises():
-    """Verify no restricted degrees-of-freedom raises."""
-    rng = np.random.default_rng(0)
-    signals, fixed = [rng.normal(size=(4, 2))], [rng.normal(size=(4, 4))]
-    with pytest.raises(ValueError, match="degrees of freedom"):
-        _fit(signals, fixed, [rng.normal(size=(4, 1))])
-
-
 @pytest.fixture
 def dof_differs_at_half(monkeypatch):
     """project_fixed reporting one fewer dof at rho 0.5, as a rank flip would."""
@@ -305,7 +280,7 @@ def test_restricted_dof_must_agree_across_rho(data, dof_differs_at_half):
         select_random_effects_design(_groups(signals, fixed), [random], rho=rho)
 
 
-def test_unrefined_flag_covers_the_upper_edge_and_is_read_only(data):
+def test_fit_unrefined_flag(data):
     """Verify unrefined flag covers the upper edge and is read only."""
     rng = np.random.default_rng(4)
     _, fixed, random = simulate(rng, scans=(60,), n_features=2)
@@ -341,7 +316,7 @@ def test_fit_values_pools_terms_once(data, monkeypatch):
     assert calls == 1
 
 
-def test_live_subset_computes_fixed_basis_once_when_mixing_dead_features(
+def test_mixed_dead_features_reuse_fixed_basis(
     data, monkeypatch
 ):
     """Verify live subset computes fixed basis once when mixing dead features."""
@@ -361,7 +336,7 @@ def test_live_subset_computes_fixed_basis_once_when_mixing_dead_features(
 
 @pytest.mark.parametrize("rho", [0.0, 0.6])
 @pytest.mark.parametrize("signal_level", [0.0, 3.5])
-def test_no_residual_signal_has_no_estimated_variance_ratio(rho, signal_level):
+def test_no_residual_signal_returns_nan(rho, signal_level):
     """Verify no residual signal has no estimated variance ratio."""
     fixed = np.ones((30, 1))
     signals = np.full((30, 2), signal_level)

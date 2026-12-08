@@ -36,7 +36,7 @@ def execute_notebook(config):
     return namespace
 
 
-def test_walkthrough_reads_maps_and_matches_trials_to_beta_rows(
+def test_walkthrough_executes_stages(
     notebook_config, monkeypatch
 ):
     """Verify walkthrough reads maps and matches trials to beta rows."""
@@ -85,7 +85,7 @@ def test_walkthrough_reads_maps_and_matches_trials_to_beta_rows(
     )
 
 
-def test_walkthrough_reports_preflight_problems_without_writing(notebook_config):
+def test_walkthrough_preflight_failure(notebook_config):
     """Verify walkthrough reports preflight problems without writing."""
     notebook_config["session"] = "ses-absent"
     with pytest.raises(ValueError, match="Preflight"):
@@ -97,7 +97,7 @@ def _call_with_pid(block, function, args):
     return os.getpid(), function(block, *args)
 
 
-def test_parallel_walkthrough_fits_hrfs_and_glms_in_workers(
+def test_parallel_walkthrough_matches_serial(
     notebook_config, monkeypatch
 ):
     """Run HRF selection and both GLMs in child processes without changing spatial results."""

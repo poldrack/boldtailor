@@ -104,7 +104,7 @@ def test_task_model_loro_matches_stacked_nilearn_ols(task_fixture, batch):
     np.testing.assert_allclose(scores, loro_oracle(data, library, NSD), atol=1e-10)
 
 
-def test_task_only_model_reproduces_mean_stimulus_statistics(task_fixture):
+def test_task_only_model_matches_mean_stimulus(task_fixture):
     """Verify task only model reproduces mean stimulus statistics."""
     from boldtailor._hrf_cv import loro_scores, signal_statistics
     from boldtailor._run_design import prepare_runs
@@ -119,7 +119,7 @@ def test_task_only_model_reproduces_mean_stimulus_statistics(task_fixture):
     )
 
 
-def test_noise_free_task_model_scores_one_only_with_the_full_model(task_fixture):
+def test_noise_free_full_model_scores_one(task_fixture):
     """Verify noise free task model scores one only with the full model."""
     from boldtailor._hrf_cv import loro_scores, signal_statistics
     from boldtailor._run_design import prepare_runs
@@ -138,7 +138,7 @@ def test_noise_free_task_model_scores_one_only_with_the_full_model(task_fixture)
     assert np.all(task_only[2] < 1 - 1e-6)
 
 
-def test_singular_pooled_training_matrix_marks_candidate_ineligible():
+def test_singular_pooled_gram_marks_ineligible():
     """Verify singular pooled training matrix marks candidate ineligible."""
     from boldtailor._hrf_cv import loro_scores, pooled_amplitude
 
@@ -181,7 +181,7 @@ def test_run_level_rank_failures_are_candidate_specific(task_fixture):
     assert np.all(runs[2].block(0).a == 0)
 
 
-def test_profiled_column_inside_nuisance_span_is_ineligible(task_fixture):
+def test_profiled_column_in_nuisance_is_ineligible(task_fixture):
     """Verify profiled column inside nuisance span is ineligible."""
     from boldtailor._run_design import prepare_runs
 
@@ -198,7 +198,7 @@ def test_profiled_column_inside_nuisance_span_is_ineligible(task_fixture):
     assert not ok and "profiled" in reason
 
 
-def test_trial_matrix_has_one_column_per_event_whatever_the_task_model(task_fixture):
+def test_trial_matrix_columns_match_events(task_fixture):
     """The single-trial matrix follows the events, not the task model's regressors."""
     from boldtailor._run_design import prepare_runs
 
@@ -208,7 +208,7 @@ def test_trial_matrix_has_one_column_per_event_whatever_the_task_model(task_fixt
     assert len(run.events) == 5
 
 
-def test_cache_key_includes_task_model_and_modulator_values(task_fixture):
+def test_cache_key_tracks_model_and_modulators(task_fixture):
     """Verify cache key includes task model and modulator values."""
     from boldtailor._run_design import prepare_runs
 
@@ -265,7 +265,7 @@ def test_run_ineligible_candidate_scores_minus_inf(task_fixture):
     assert np.all(np.isfinite(scores[1]))
 
 
-def test_prediction_loss_tolerance_sums_absolute_regressor_cross_terms():
+def test_prediction_loss_cancellation_tolerance():
     """Verify prediction loss tolerance sums absolute regressor cross terms."""
     from boldtailor._hrf_cv import prediction_loss
 
@@ -369,7 +369,7 @@ def test_cached_run_design_arrays_are_read_only(task_fixture):
     assert not any(array.flags.writeable for array in ineligible.block(0))
 
 
-def test_cached_run_design_exposes_no_mutable_bookkeeping(task_fixture):
+def test_cached_run_design_has_no_mutable_attrs(task_fixture):
     """Eligibility is read through methods; no public attribute is a mutable
     container another caller could alter.
     """
@@ -383,7 +383,7 @@ def test_cached_run_design_exposes_no_mutable_bookkeeping(task_fixture):
     assert run.eligible(1) == (True, "")
 
 
-def test_trial_matrices_are_cached_per_design_and_released_with_it(task_fixture):
+def test_trial_matrix_cache_releases_with_design(task_fixture):
     """A design reuses its own trial matrices and is freed, with them, once the
     design cache drops it.
     """

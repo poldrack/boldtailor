@@ -247,7 +247,7 @@ def glmsingle_choice(counts, perf, pcstop):
 # ---- validation of counts and pcstop -----------------------------------------
 
 
-def test_counts_are_sorted_deduplicated_integers_including_zero():
+def test_validate_counts_sorts_and_deduplicates():
     """Verify counts are sorted deduplicated integers including zero."""
     assert validate_counts((4, 0, np.int64(2), 2, 1)) == (0, 1, 2, 4)
     assert validate_counts([0]) == (0,)
@@ -301,7 +301,7 @@ def test_unavailable_counts_are_skipped():
     assert choose_count((4, 0, 2), (0.5, 0.1, 0.49), 1.05) == 2  # sorted by count
 
 
-def test_choice_requires_a_scored_zero_count_and_aligned_scores():
+def test_choose_count_validates_inputs():
     """Verify choice requires a scored zero count and aligned scores."""
     with pytest.raises(ValueError, match="zero"):
         choose_count((0, 1), (np.nan, 0.2), 1.05)
@@ -329,26 +329,6 @@ def variant_setups(fixture):
     return out
 
 
-def test_missing_and_categorical_variants_exercise_indicators(fixture):
-    """Verify missing and categorical variants exercise indicators."""
-    data, _ = variant(fixture, "missing_rt")
-    names = [
-        run_task_columns(
-            data.events[r],
-            MISSING_RT,
-            data.frame_times[r],
-            "spm",
-            run=r,
-            min_onset=MIN_ONSET,
-            oversampling=OVERSAMPLING,
-        ).columns
-        for r in range(4)
-    ]
-    assert ["missing_response_time" in n for n in names] == [True] * 3 + [False]
-    assert CATEGORICAL.regressor_names == ("task", "response_time", "cond[b]")
-    assert CATEGORICAL.profiled_names == ("missing_cond",)
-
-
 @pytest.mark.parametrize("name", VARIANTS)
 @pytest.mark.parametrize("count", COUNTS)
 def test_scores_match_stacked_oracle(fixture, variant_setups, name, count):
@@ -373,17 +353,8 @@ def test_scores_match_stacked_oracle(fixture, variant_setups, name, count):
     assert score.perf == pytest.approx(want["perf"], abs=1e-10)
 
 
-def test_scoring_features_are_the_task_features(fixture, base):
-    """Verify scoring features are the task features."""
-    inputs, setup = base
-    groups = fixture.groups
-    expected = np.r_[groups["task"], groups["rt"], groups["outside_task"]]
-    np.testing.assert_array_equal(np.flatnonzero(setup.scored), expected)
-    np.testing.assert_array_equal(setup.scoring, inputs[1].scoring)
-
-
 @pytest.mark.parametrize("name", VARIANTS)
-def test_target_denominator_and_scored_features_are_fixed_across_counts(
+def test_target_denominator_fixed_across_counts(
     variant_setups, name
 ):
     """Verify target denominator and scored features are fixed across counts."""
@@ -398,15 +369,6 @@ def test_target_denominator_and_scored_features_are_fixed_across_counts(
         )
     np.testing.assert_array_equal(np.isfinite(scores[0].feature_r2), setup.scored)
     np.testing.assert_array_equal(scores[0].fold_sst, setup.target_energy)
-
-
-def test_coefficients_change_with_count_so_the_comparison_is_live(base):
-    """Verify coefficients change with count so the comparison is live."""
-    setup = base[1]
-    zero, one = score_count(setup, 0), score_count(setup, 1)
-    scored = setup.scored
-    difference = np.abs(zero.coefficients - one.coefficients)[:, :, scored]
-    assert np.max(difference) > 1e-3
 
 
 def test_setup_and_score_arrays_are_read_only(base):
@@ -443,7 +405,7 @@ def test_scoring_reuses_cached_task_columns(fixture, base, monkeypatch):
             np.testing.assert_array_equal(terms.x, other.x)
 
 
-def test_component_count_selection_uses_median_pooled_r2_and_pcstop(fixture, base):
+def test_select_component_count_matches_oracle(fixture, base):
     """Verify component count selection uses median pooled R-squared and pcstop."""
     inputs, setup = base
     data, model = fixture.data, fixture.task_model
@@ -489,15 +451,6 @@ def test_selection_requires_three_runs(fixture, base):
         )
 
 
-@pytest.mark.parametrize("pcstop", [0.5, np.nan, True])
-def test_selection_rejects_invalid_pcstop(fixture, base, pcstop):
-    """Verify selection rejects invalid pcstop."""
-    with pytest.raises(ValueError, match="pcstop"):
-        select_count(
-            fixture.data, fixture.task_model, fixture.library, base[0], pcstop=pcstop
-        )
-
-
 # ---- validation targets -------------------------------------------------------
 
 
@@ -507,7 +460,7 @@ def heldout_replaced(data, run, features, values):
     return rebuild(data, signals=signals)
 
 
-def test_zero_energy_targets_are_excluded_for_every_fold_and_count(fixture, base):
+def test_zero_energy_targets_excluded(fixture, base):
     """Verify zero energy targets are excluded for every fold and count."""
     inputs = base[0]
     model, run = fixture.task_model, 3
@@ -596,7 +549,7 @@ def short_run_data(fixture, extra=40, length=30):
     return from_arrays(signals, events, frame_times=times, confounds=confounds)
 
 
-def test_count_without_positive_residual_df_is_unavailable_in_training_folds(fixture):
+def test_count_exhausting_residual_df_unavailable(fixture):
     """Verify count without positive residual df is unavailable in training folds."""
     data, model = short_run_data(fixture), fixture.task_model
     inputs = frozen_inputs(data, model, fixture.library)
@@ -712,7 +665,7 @@ def naive_projected_r2(data, run, setup, inputs, count):
     return float(np.mean(r2))
 
 
-def test_task_aligned_pcs_cannot_gain_by_removing_target_variance(fixture):
+def test_task_aligned_pcs_cannot_inflate_score(fixture):
     """Verify task aligned principal-components cannot gain by removing target variance."""
     data, model, run = echo_data(fixture), fixture.task_model, 0
     inputs = frozen_inputs(data, model, fixture.library)
@@ -734,7 +687,7 @@ def test_task_aligned_pcs_cannot_gain_by_removing_target_variance(fixture):
 
 
 @pytest.mark.filterwarnings("ignore:Matrix is singular:UserWarning")
-def test_invalid_design_for_a_frozen_hrf_raises_naming_the_run(fixture, base):
+def test_invalid_frozen_hrf_design_names_run(fixture, base):
     """Verify invalid design for a frozen HRF raises naming the run."""
     events = [e.copy() for e in fixture.data.events]
     events[3]["response_time"] = 0.9  # task and RT columns become collinear

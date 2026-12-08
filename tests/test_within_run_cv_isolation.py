@@ -11,7 +11,7 @@ from tests.oracles import subset_runs as subset
 
 
 @pytest.mark.parametrize("fractional", [False, True])
-def test_only_informative_run_cannot_supply_training_rank(
+def test_fold_rank_excludes_held_out_run(
     ridge_problem, monkeypatch, fractional
 ):
     """Verify only informative run cannot supply training rank."""

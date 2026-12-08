@@ -37,7 +37,7 @@ def _hrf_problem(seed, n_runs=3, n_features=4):
         min_value=1e-3, max_value=1e3, allow_nan=False, allow_infinity=False
     ),
 )
-def test_loro_scores_are_invariant_to_signal_scale_and_run_order(seed, scale):
+def test_loro_scores_scale_and_order_invariance(seed, scale):
     """Verify LORO HRF scores are invariant to positive signal scaling and run-order permutation."""
     data, library = _hrf_problem(seed)
     runs = prepare_runs(data, library, TaskModel())
@@ -61,7 +61,7 @@ def test_loro_scores_are_invariant_to_signal_scale_and_run_order(seed, scale):
     n_candidates=st.integers(2, 6),
     n_features=st.integers(2, 8),
 )
-def test_choose_eligible_is_feature_permutation_equivariant(
+def test_choose_eligible_permutation_equivariance(
     seed, n_candidates, n_features
 ):
     """Verify choose_eligible selects each feature independently and breaks ties by lowest ID."""

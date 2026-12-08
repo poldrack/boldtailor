@@ -23,7 +23,7 @@ def fit_values(ratio, criterion, status="ok"):
 
 
 @pytest.mark.parametrize("keep", [slice(None), np.array([True, False, True])])
-def test_fit_buffers_write_updates_only_selected_feature_positions(keep):
+def test_fit_buffers_write_selected_positions(keep):
     """Writing subset values fills the kept feature positions and leaves the source intact."""
     destination = reml._FitBuffers.empty(6)
     values = fit_values([10.0, 20.0, 30.0], [1.0, 2.0, 3.0])
@@ -57,7 +57,7 @@ def test_fit_buffers_freeze_to_the_public_fit():
     assert not fit.ratio.flags.writeable
 
 
-def test_selection_buffers_rank_only_supported_fits_and_keep_the_first_tie():
+def test_selection_buffers_ranking_and_tie_breaking():
     """Only "ok" fits compete, exact ties keep the earlier candidate, and the gap is runner-up minus best."""
     state, features = reml._SelectionBuffers.empty(3), np.arange(3)
     first = state.update(features, fit_values([1, 1, 1], [5.0, 5.0, 5.0]), 0)
@@ -75,7 +75,7 @@ def test_selection_buffers_rank_only_supported_fits_and_keep_the_first_tie():
     assert isinstance(selection, reml.RemlSelection) and selection.n_candidates == 3
 
 
-def test_selection_gap_is_undefined_with_fewer_than_two_supported_fits():
+def test_selection_gap_nan_without_two_fits():
     """A feature with one supported candidate, or none, has no gap."""
     state = reml._SelectionBuffers.empty(2)
     values = fit_values([1, 1], [5.0, 5.0])
@@ -85,7 +85,7 @@ def test_selection_gap_is_undefined_with_fewer_than_two_supported_fits():
     assert np.isnan(state.gap()).all()
 
 
-def test_censor_response_time_in_place_changes_only_invalid_times():
+def test_censor_response_time_invalid_values():
     """Verify censor response time in place changes only invalid times."""
     table = pd.DataFrame(
         {"response_time": [1.0, 0.0, -1.0, np.inf], "other": [1, 2, 3, 4]}
@@ -97,7 +97,7 @@ def test_censor_response_time_in_place_changes_only_invalid_times():
     assert table.other.tolist() == [1, 2, 3, 4]
 
 
-def test_field_mutators_replace_fields_without_aliasing_source_arrays():
+def test_field_mutators_copy_and_freeze_fields():
     """Verify field mutators replace fields without aliasing source arrays."""
     source = np.array([1.0, 2.0])
     instance = SimpleNamespace(array=source, arrays=[source], labels=["a", "b"])

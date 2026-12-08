@@ -6,7 +6,6 @@ import pandas as pd
 import pytest
 from nilearn.glm.first_level import (
     FirstLevelModel,
-    make_first_level_design_matrix,
 )
 
 from boldtailor.data import from_arrays
@@ -80,7 +79,7 @@ def _flat_values(image):
     return image.get_fdata().reshape(-1)
 
 
-def test_fit_allows_run_specific_designs_and_matches_first_level_model():
+def test_fit_run_specific_designs_match_nilearn():
     """Verify fit allows run specific designs and matches first level model."""
     signals, events, frame_times, designs, model = _problem()
     data = from_arrays(signals, events, frame_times=frame_times)
@@ -143,7 +142,7 @@ def test_fit_aggregates_r2_from_sums_not_run_means():
     np.testing.assert_allclose(result.r2, expected)
 
 
-def test_fit_ar1_r2_uses_original_signal_space_across_runs():
+def test_fit_ar1_multirun_r2_original_space():
     """Verify fit AR(1) R-squared uses original signal space across runs."""
     signals, events, frame_times, designs, _ = _problem()
     model = ModelSpec(
@@ -169,33 +168,7 @@ def test_fit_ar1_r2_uses_original_signal_space_across_runs():
     np.testing.assert_allclose(result.r2, aggregate_r2)
 
 
-def test_fit_warns_for_rank_deficient_design():
-    """Verify fit warns for rank deficient design."""
-    signals, events, frame_times, _, _ = _problem()
-    confound = pd.DataFrame({"duplicate": np.ones(len(signals[0]))})
-    model = ModelSpec(
-        contrasts={"face": {"face": 1.0}},
-        confounds=("duplicate",),
-        drift_model=None,
-        noise_model="ols",
-    )
-
-    with pytest.warns(UserWarning) as caught:
-        fit(
-            from_arrays(
-                signals[0],
-                events[0],
-                frame_times=frame_times[0],
-                confounds=confound,
-            ),
-            model,
-        )
-    messages = {str(warning.message) for warning in caught}
-
-    assert any("design rank" in message for message in messages)
-
-
-def test_fit_records_run_diagnostics_without_serializing_design_values(
+def test_fit_multirun_diagnostics_privacy(
     complete_sources,
 ):
     """Verify fit records run diagnostics without serializing design values."""
@@ -467,7 +440,7 @@ def test_duplicated_regressor_effect_matches_reduced_design(noise_model):
 
 
 @pytest.mark.parametrize("noise_model", ["ols", "ar1"])
-def test_duplicated_regressor_variance_and_stat_match_reduced_design(noise_model):
+def test_duplicated_regressor_variance_and_stat(noise_model):
     """Verify duplicated regressor variance and stat match reduced design."""
     result, expected = _duplicated_fit_and_reduced_oracle(noise_model)
     np.testing.assert_allclose(

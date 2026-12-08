@@ -39,7 +39,7 @@ def test_readonly_array_removes_subclass_behavior():
     assert not np.shares_memory(result, source)
 
 
-def test_sum_arrays_preserves_sequential_rounding_and_ownership():
+def test_sum_arrays_sequential_order_and_ownership():
     """Array totals use the original left-to-right sum and own their storage."""
     from boldtailor._arrays import sum_arrays
 

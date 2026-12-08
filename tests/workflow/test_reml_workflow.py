@@ -111,7 +111,7 @@ def test_reml_blocks_preserve_rho_and_diagnostics(
 
 
 @pytest.mark.integration
-def test_reml_workflow_publishes_likelihood_maps_and_report(
+def test_reml_workflow_publishes_maps_and_report(
     four_runs, settings_for, tmp_path
 ):
     """A complete REML workflow exports likelihood diagnostics without CV labels."""

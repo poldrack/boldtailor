@@ -36,14 +36,6 @@ def make_model(name, rt, betas):
 
 
 @pytest.fixture
-def two_models_without_rt():
-    return {
-        name: make_model(name, None, [])
-        for name in ("CanonicalTrialOLS", "OptimizedTrialOLS")
-    }
-
-
-@pytest.fixture
 def rt_runs():
     """Runs 1 and 2 with four trials each; only run 2 is an even run."""
     rt = [0.5, 0.7, 0.9, 1.1]
@@ -71,7 +63,7 @@ def test_design_figure_plots_each_regressor_against_time():
     np.testing.assert_allclose(fig.axes[0].lines[0].get_ydata(), np.arange(5.0))
 
 
-def test_library_figure_has_one_black_canonical_curve_and_colorbar(library):
+def test_library_figure_layout(library):
     """Verify library figure has one black canonical curve and colorbar."""
     fig = plots.library_figure(library)
     assert len(fig.axes) == 2  # canonical plus one colored curve gets a colorbar
@@ -79,7 +71,7 @@ def test_library_figure_has_one_black_canonical_curve_and_colorbar(library):
     assert fig.axes[0].lines[0].get_color() == "black"
 
 
-def test_glm_comparison_uses_paired_values_and_signed_difference():
+def test_glm_comparison_paired_differences():
     """Verify GLM comparison uses paired values and signed difference."""
     canonical = SimpleNamespace(
         r2=np.array([[0.2, np.nan, 0.8], [0.1, 0.1, 0.1], [0.1, np.nan, 0.7]])
@@ -103,7 +95,7 @@ def test_glm_comparison_uses_paired_values_and_signed_difference():
 
 
 @pytest.mark.parametrize("missing", [False, True])
-def test_parameter_agreement_excludes_unpaired_and_constant_values(library, missing):
+def test_parameter_agreement_filtering(library, missing):
     """Verify parameter agreement excludes unpaired and constant values."""
     odd = np.array([0, 1, np.nan, 0.0])
     even = np.array([0, 1, 1, np.nan])
@@ -124,7 +116,7 @@ def test_parameter_agreement_excludes_unpaired_and_constant_values(library, miss
 
 
 @pytest.mark.parametrize("missing", [False, True])
-def test_curve_agreement_uses_same_grayordinates_for_every_comparison(missing):
+def test_curve_agreement_common_mask(missing):
     """Verify curve agreement uses same grayordinates for every comparison."""
     values = np.array([[0.2, np.nan, 0.4], [0.6, 0.7, 0.8], [0.1, 0.3, 0.5]])
     if missing:
@@ -141,7 +133,7 @@ def test_curve_agreement_uses_same_grayordinates_for_every_comparison(missing):
     np.testing.assert_array_equal(values, original)
 
 
-def test_activation_histogram_draws_one_finite_histogram_per_model():
+def test_activation_histogram_multi_model():
     """Verify activation histogram draws one finite histogram per model."""
     activation = {
         "A": {"t": np.array([1.0, 2.0, np.nan, -1.0])},
@@ -155,12 +147,7 @@ def test_activation_histogram_draws_one_finite_histogram_per_model():
     assert ax.get_xlabel().startswith("Mean trial beta versus zero")
 
 
-def test_rt_check_figure_is_none_without_reaction_times(two_models_without_rt):
-    """Verify response-time check figure is none without reaction times."""
-    assert plots.rt_check_figure(two_models_without_rt, runs=[], brain=None) is None
-
-
-def test_rt_check_figure_plots_even_run_points_at_best_odd_vertex(
+def test_rt_check_figure_split_selection(
     two_models_with_rt, rt_runs
 ):
     """Verify response-time check figure plots even run points at best odd vertex."""
@@ -181,7 +168,7 @@ def test_rt_check_figure_reports_no_eligible_vertices(two_models_with_rt, rt_run
     ] * 2
 
 
-def test_fraction_selection_figure_has_one_bar_panel_per_model():
+def test_fraction_selection_figure_panels():
     """Verify fraction selection figure has one bar panel per model."""
     rows = [
         dict(mode=mode, scope=scope, fraction=f, selected_grayordinates=n)

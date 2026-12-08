@@ -26,7 +26,7 @@ SCORES = np.array(
 )
 
 
-def test_each_feature_takes_its_best_candidate_and_ties_keep_the_first():
+def test_best_candidate_and_tie_breaking():
     """The highest finite score wins; equal scores keep the lower candidate ID."""
     runs = [Run(), Run()]
     indices, scores, table = choose_eligible(SCORES, runs)
@@ -37,14 +37,14 @@ def test_each_feature_takes_its_best_candidate_and_ties_keep_the_first():
     assert table.reason.tolist() == ["", "unchecked", ""]
 
 
-def test_only_winners_and_the_canonical_candidate_are_checked():
+def test_only_winners_and_canonical_checked():
     """Eligibility is evaluated lazily: candidate zero, then each winner once."""
     runs = [Run(), Run()]
     choose_eligible(SCORES, runs)
     assert sorted(runs[0].asked) == [0, 2] and sorted(runs[1].asked) == [0, 2]
 
 
-def test_an_ineligible_winner_is_excluded_everywhere_and_the_choice_repeats():
+def test_ineligible_winner_excluded_and_retried():
     """A structural exclusion removes the candidate for every feature."""
     runs = [Run(), Run({2: "rank deficient"})]
     indices, scores, table = choose_eligible(SCORES, runs)
@@ -71,14 +71,14 @@ def test_no_eligible_candidate_is_an_error():
         choose_eligible(SCORES, [Run(bad)])
 
 
-def test_a_scored_feature_left_without_a_candidate_is_an_error():
+def test_scored_feature_without_candidate_raises():
     """A feature whose only finite scores belong to excluded candidates fails."""
     scores = np.array([[0.2, -np.inf], [0.1, 0.7]])
     with pytest.raises(ValueError, match="no eligible HRF with finite prediction"):
         choose_eligible(scores, [Run({1: "rank deficient"})])
 
 
-def test_unscored_candidates_are_checked_when_no_winner_is_eligible():
+def test_unscored_fallback_checks_until_eligible():
     """If no scored feature has a winner, candidates are checked until one is eligible."""
     scores = np.full((3, 2), -np.inf)
     runs = [Run({0: "empty"})]
